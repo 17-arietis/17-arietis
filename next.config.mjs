@@ -1,0 +1,9 @@
+/** @type {import('next').NextConfig} */
+const nextConfig={
+  reactStrictMode:true,
+  poweredByHeader:false,
+  devIndicators:false,
+  serverExternalPackages:['postgres','@aws-sdk/client-s3','@aws-sdk/s3-request-presigner'],
+  async headers(){return [{source:'/:path*',headers:[{key:'X-Content-Type-Options',value:'nosniff'},{key:'Referrer-Policy',value:'strict-origin-when-cross-origin'}]}];}
+};
+export default nextConfig;

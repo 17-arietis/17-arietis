@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="logoSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" role="img" aria-label="Aries constellation logo with adjustable eta Ari compass marker" width="1000" height="1000">
+          <defs>
+            <filter id="starGlow" x="-200%" y="-200%" width="400%" height="400%">
+              <feGaussianBlur stdDeviation="7" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+
+            <filter id="compassGlow" x="-200%" y="-200%" width="400%" height="400%">
+              <feGaussianBlur stdDeviation="5" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+
+          <rect id="backgroundRect" width="1000" height="1000" fill="#000000" style="display: none;"/>
+
+          <!-- 白羊座连线 -->
+          <g fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="153" y1="270" x2="652" y2="495"/>
+            <line x1="672" y1="515" x2="803" y2="635"/>
+            <line x1="821" y1="657" x2="840" y2="730"/>
+          </g>
+
+          <!-- 四颗主亮星 -->
+          <g fill="#FFFFFF" filter="url(#starGlow)">
+            <circle cx="153" cy="270" r="13"/>
+            <circle cx="652" cy="495" r="19"/>
+            <circle cx="815" cy="647" r="13"/>
+            <circle cx="842" cy="743" r="9"/>
+          </g>
+
+          <!-- η Ari 罗盘 -->
+          <g id="compass" data-x="575" data-y="595" data-rotation="18" transform="translate(575 595) rotate(18) scale(0.53)" filter="url(#compassGlow)">
+            <!-- 北向长芒 -->
+            <polygon points="0,-56 0,0 -13,-11" fill="#39BCE8"/>
+            <polygon points="0,-56 13,-11 0,0" fill="#EAFBFF"/>
+
+            <!-- 南向长芒 -->
+            <polygon points="0,56 0,0 13,11" fill="#2AA9DA"/>
+            <polygon points="0,56 -13,11 0,0" fill="#DDF8FF"/>
+
+            <!-- 西向长芒 -->
+            <polygon points="-56,0 0,0 -11,13" fill="#21A6D8"/>
+            <polygon points="-56,0 -11,-13 0,0" fill="#E8FBFF"/>
+
+            <!-- 东向长芒 -->
+            <polygon points="56,0 0,0 11,-13" fill="#31B8E6"/>
+            <polygon points="56,0 11,13 0,0" fill="#EAFBFF"/>
+
+            <!-- 内部小芒刺 / 分面，可通过开关隐藏 -->
+            <g id="innerSpikes" style="display: none;">
+              <polygon points="0,0 -11,-13 -23,-23 -13,-3" fill="#138FC4"/>
+              <polygon points="-23,-23 -6,-17 -11,-13" fill="#BEEFFF"/>
+
+              <polygon points="0,0 11,-13 23,-23 13,-3" fill="#137FAF"/>
+              <polygon points="23,-23 6,-17 11,-13" fill="#D7F7FF"/>
+
+              <polygon points="0,0 13,3 23,23 11,13" fill="#0D8FBE"/>
+              <polygon points="23,23 17,6 13,3" fill="#C9F2FF"/>
+
+              <polygon points="0,0 -13,3 -23,23 -11,13" fill="#1AA7D6"/>
+              <polygon points="-23,23 -17,6 -13,3" fill="#DDF8FF"/>
+            </g>
+          </g>
+        </svg>

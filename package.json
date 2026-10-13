@@ -1,0 +1,6 @@
+{
+  "name": "17-arietis", "version": "0.1.0", "private": true, "type": "module",
+  "engines": {"node": ">=22.13.0"},
+  "scripts": {"dev": "node --experimental-sqlite node_modules/next/dist/bin/next dev --hostname 127.0.0.1", "build": "node --experimental-sqlite node_modules/next/dist/bin/next build", "start": "node --experimental-sqlite node_modules/next/dist/bin/next start --hostname 127.0.0.1", "test": "node --experimental-sqlite --test tests/*.test.js", "favicon:scale": "node scripts/scale-favicon-stars.mjs"},
+  "dependencies": {"next": "^16.4.0", "react": "^19.3.0", "react-dom": "^19.3.0", "server-only": "^0.0.1", "three": "^0.180.0", "postgres": "^3.4.7", "@aws-sdk/client-s3": "^3.900.0", "@aws-sdk/s3-request-presigner": "^3.900.0"}
+}
