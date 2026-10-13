@@ -4,6 +4,7 @@ import {hash,token,passwordHash,passwordMatches,gateToken,validGate} from './sec
 import {cleanUser,cookie,createSession,fail,limit,roles} from './auth.js';
 import {emailField,field,getObjectUrl,listProjects,listUsers,listVideos,projectFields,videoFields} from './resources.js';
 import {seedDemo} from './seed.js';
+import {sendVerificationEmail} from './mail.js';
 
 export const health=async()=>({data:{ok:true,development:!production}});
 export const me=async({user})=>({data:{user,development:!production}});
@@ -24,9 +25,7 @@ export async function register({body,cookies,address}) {
   await query('INSERT INTO challenges (id,email,code,payload,expires) VALUES ($1,$2,$3,$4,$5)',[id,email,hash(code),payload,Date.now()+600000]);
   try {
     if (process.env.RESEND_API_KEY) {
-      if (!process.env.MAIL_FROM) throw new Error('MAIL_FROM missing');
-      const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(10000),headers:{Authorization:`Bearer ${process.env.RESEND_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({from:process.env.MAIL_FROM,to:[email],subject:'17 Arietis · 邮箱验证',text:`你的验证码是 ${code}，10 分钟内有效。若非本人操作，请忽略本邮件。`})});
-      if (!response.ok) throw new Error('Mail provider rejected');
+      await sendVerificationEmail(email,code);
     } else if (production) throw new Error('Mail not configured');
   } catch {
     await query('DELETE FROM challenges WHERE id=$1',[id]);

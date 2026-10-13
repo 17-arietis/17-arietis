@@ -60,6 +60,38 @@ test('email registration, sessions and server-side role boundaries',async()=>{
  assert.equal((await anonymous('/api/videos')).status,401);
  assert.equal((await anonymous('/api/auth/login',registration)).status,403);
 });
+test('Resend SDK uses server configuration and cleans up rejected verification emails',async t=>{
+ const {query}=await import('../server/db.js');
+ const previousKey=process.env.RESEND_API_KEY,previousFrom=process.env.MAIL_FROM;
+ process.env.RESEND_API_KEY='re_test_key';process.env.MAIL_FROM='17 Arietis <verify@example.invalid>';
+ t.after(()=>{if(previousKey===undefined)delete process.env.RESEND_API_KEY;else process.env.RESEND_API_KEY=previousKey;if(previousFrom===undefined)delete process.env.MAIL_FROM;else process.env.MAIL_FROM=previousFrom;});
+ let rejected=false,lastEmail,calls=0;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   assert.equal(url,'https://api.resend.com/emails');
+   assert.equal(new Headers(options.headers).get('Authorization'),'Bearer re_test_key');
+   assert.ok(options.signal instanceof AbortSignal);
+   calls++;lastEmail=JSON.parse(options.body);
+   return Response.json(rejected?{name:'validation_error',message:'Sender domain not verified'}:{id:'test-email-id'},{status:rejected?403:200});
+ });
+ const visitor=client();await visitor('/api/gate/unlock',{starId:'17-ari'});
+ const registration={name:'邮件测试',email:'mail-test@example.com',password:'LongPassword123'};
+ const challenge=await visitor('/api/auth/register',registration);
+ assert.equal(challenge.status,200);assert.equal(Object.hasOwn(challenge.data,'developmentCode'),false);
+ assert.equal(lastEmail.from,process.env.MAIL_FROM);assert.deepEqual(lastEmail.to,[registration.email]);
+ const code=lastEmail.text.match(/\d{6}/)[0];assert.ok(lastEmail.html.includes(code));
+ assert.equal((await visitor('/api/auth/verify',{challengeId:challenge.data.challengeId,code})).status,200);
+ const retry=client();await retry('/api/gate/unlock',{starId:'17-ari'});
+ rejected=true;
+ const failure=await retry('/api/auth/register',{...registration,email:'mail-rejected@example.com'});
+ assert.equal(failure.status,503);assert.equal(Object.hasOwn(failure.data,'developmentCode'),false);
+ assert.equal((await query('SELECT id FROM challenges WHERE email=$1',['mail-rejected@example.com'])).length,0);
+ delete process.env.MAIL_FROM;
+ const before=calls;
+ assert.equal((await retry('/api/auth/register',{...registration,email:'mail-missing-from@example.com'})).status,503);
+ assert.equal(calls,before);
+ assert.equal((await query('SELECT id FROM challenges WHERE email=$1',['mail-missing-from@example.com'])).length,0);
+});
+
 test('verification attempt limit rejects the correct code after five failures',async()=>{
  const visitor=client();await visitor('/api/gate/unlock',{starId:'17-ari'});
  const response=await visitor('/api/auth/register',{name:'尝试限制',email:'attempts@example.com',password:'LongPassword123'});

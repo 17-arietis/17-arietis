@@ -22,6 +22,21 @@ npm run build
 
 `npm run start` 启动生产构建，要求先配置生产数据库及密钥；生产模式不会回退到 SQLite。Next.js 自动读取 `.env` / `.env.local`，`APP_ORIGIN` 必须与实际访问地址一致（`localhost` 与 `127.0.0.1` 是不同源）。
 
+## 邮件注册
+
+找到星空入口后提交邮箱、昵称和密码，服务端生成 6 位验证码并通过 Resend SDK 发送。验证码 10 分钟内有效、最多尝试 5 次；验证成功后创建账号并登录。验证码和密码均以哈希保存。邮件发送失败时删除本次待验证记录，返回可重试的错误。
+
+在项目根目录 `.env` 中填写：
+
+```dotenv
+RESEND_API_KEY=re_your_real_key
+MAIL_FROM="17 Arietis <hello@your-verified-domain.com>"
+```
+
+Next.js 自动把 `.env` 加载到服务端 `process.env`；API key 不写入代码，也不使用 `NEXT_PUBLIC_` 前缀。填入配置后重启本地开发服务。Vercel 使用项目环境变量配置同名值并重新部署。
+
+本地未填写 key 时继续显示开发验证码，不发送邮件；配置 key 后改为真实邮件验证，页面不再显示验证码。`onboarding@resend.dev` 仅能发送测试邮件到 Resend 账号邮箱；面向其他用户注册，需要验证自己的发信域名并更新 `MAIL_FROM`。[Resend 测试域名限制](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
+
 ## 调整 favicon 星点和罗盘大小
 
 在项目目录运行：
