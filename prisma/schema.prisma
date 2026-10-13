@@ -1,0 +1,69 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider     = "sqlite"
+  url          = env("DATABASE_URL")
+  relationMode = "prisma"
+}
+
+model User {
+  id        String    @id
+  email     String    @unique
+  name      String
+  password  String
+  role      String
+  createdAt BigInt    @map("created_at")
+  sessions  Session[]
+
+  @@map("users")
+}
+
+model Session {
+  token   String @id
+  userId  String @map("user_id")
+  expires BigInt
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expires])
+  @@map("sessions")
+}
+
+model Challenge {
+  id       String @id
+  email    String
+  code     String
+  payload  String
+  attempts Int    @default(0)
+  expires  BigInt
+
+  @@index([email])
+  @@index([expires])
+  @@map("challenges")
+}
+
+model Video {
+  id      String @id
+  payload String
+
+  @@map("videos")
+}
+
+model Project {
+  id      String @id
+  payload String
+
+  @@map("projects")
+}
+
+model RateLimit {
+  id      String @id
+  hits    Int
+  expires BigInt
+
+  @@index([expires])
+  @@map("limits")
+}

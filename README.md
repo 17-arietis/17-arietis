@@ -1,26 +1,56 @@
 # 17 Arietis · 星间观测站
 
-Next.js 16 App Router + React 19 星空隐藏入口 / 字幕组项目管理 / 视频资源站。Vercel 部署页面与 Route Handlers，Cloudflare R2 私有桶保存视频和字幕，Neon Postgres 保存账号、会话和项目。
+Next.js 16 App Router + React 19 星空隐藏入口 / 字幕组项目管理 / 视频资源站。Vercel 部署页面与 Route Handlers，Cloudflare R2 私有桶保存视频和字幕，Prisma + libSQL 保存账号、会话和项目，支持本地 SQLite 文件或 Turso 等远程 libSQL 服务。
 
 ## 本地运行
 
 需要 Node.js 22.13+（推荐 Node 24 LTS）。
 
 ```sh
+cp .env.example .env
 npm install
+npm run db:migrate
 npm run dev
 ```
 
 打开 http://127.0.0.1:3000 。首次进入为可拖拽星空，默认开启全天 88 个星座连线，目标为白羊座 η Ari / 17 Arietis。选中该星后可以注册；老用户使用快捷登录。快捷登录窗口始终只提供已有账号登录，即使曾经解锁，也不出现注册链接或注册提示。开发模式的角色预览按钮仅出现在选星解锁后的注册窗口；示例作品没有虚构的视频文件，会提示管理员配置 R2。示例数据仅在点击本地功能预览时写入。
 
-本地无需云服务：SQLite 自动保存在 `.local/arietis.sqlite`；未配置邮件服务时，注册窗口展示开发验证码。配置 `RESEND_API_KEY` 后本地也会真实发送邮件。生产环境不提供演示登录、不显示验证码、不使用 SQLite。
+本地无需云服务：示例配置为 `DATABASE_URL="file:./.local/arietis.sqlite"`，路径相对于项目根目录，也支持绝对文件路径。先执行迁移创建数据库结构；已有本地数据采用兼容的初始迁移保留。未配置邮件服务时，注册窗口展示开发验证码。配置 `RESEND_API_KEY` 后本地也会真实发送邮件。生产环境不提供演示登录、不显示验证码。
 
 ```sh
 npm test
 npm run build
 ```
 
-`npm run start` 启动生产构建，要求先配置生产数据库及密钥；生产模式不会回退到 SQLite。Next.js 自动读取 `.env` / `.env.local`，`APP_ORIGIN` 必须与实际访问地址一致（`localhost` 与 `127.0.0.1` 是不同源）。
+`npm run start` 启动生产构建，要求先配置数据库、密钥并执行迁移。数据库地址始终来自 `DATABASE_URL`，不会自动切换或回退。Next.js 自动读取 `.env` / `.env.local`；Prisma CLI 和迁移脚本读取根目录 `.env`。`APP_ORIGIN` 必须与实际访问地址一致（`localhost` 与 `127.0.0.1` 是不同源）。
+
+## 数据库配置和迁移
+
+本地文件：
+
+```dotenv
+DATABASE_URL="file:./.local/arietis.sqlite"
+TURSO_AUTH_TOKEN=
+```
+
+Turso / 远程 libSQL：
+
+```dotenv
+DATABASE_URL="libsql://your-database.turso.io"
+TURSO_AUTH_TOKEN="your-database-token"
+```
+
+自建 libSQL 服务也可使用 `http://` 或 `https://` 地址。切换地址后重启服务；这只是切换连接，不会自动把本地数据上传到远程。Vercel 必须使用远程服务，本地文件无法持久保存。
+
+```sh
+npm run db:generate   # 根据 prisma/schema.prisma 生成客户端
+npm run db:migrate    # 将 prisma/migrations 应用到 DATABASE_URL 指向的数据库
+npm run db:status     # 查看迁移状态
+```
+
+数据库连接采用与参考项目相同的 `PrismaLibSQL` 适配器，运行时和 `prisma.config.ts` 使用同一配置。CLI 使用适配器模式，迁移命令先初始化标准 Prisma 迁移记录表，再运行 `prisma migrate deploy`，本地文件和远程服务走相同流程。构建和安装自动生成 Prisma Client；构建不会执行数据库迁移。
+
+业务读写使用 Prisma 模型查询；验证码消费、账号和会话创建，以及角色修改和会话注销使用事务。视频和项目保留现有 JSON 文本字段，迁移不重写资源数据。没有引入 PostgreSQL 驱动或运行时自动建表。后续结构更新应生成新的迁移，不修改已应用的迁移文件。
 
 ## 邮件注册
 
@@ -59,7 +89,9 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `src/components`：React 客户端界面。Three.js 星空仅在需要时动态加载，动画和标签投影不逐帧触发 React 渲染。
 - `src/lib/session.js` / `station.jsx`：服务端会话、页面权限和初始数据读取。请求内去重，不跨用户缓存。
 - `server/auth.js` / `http.js` / `handlers.js` / `resources.js`：共享会话、请求校验与业务服务；API 和页面共用角色规则。
-- `server/db.js` / `security.js`：数据库连接和加密处理，开发热更新复用连接及签名密钥。
+- `server/db.js` / `database-config.js`：Prisma 单例与 libSQL 地址配置；开发热更新复用客户端。
+- `prisma/schema.prisma` / `prisma/migrations`：数据模型与版本化迁移；`scripts/migrate-db.mjs` 应用迁移。
+- `server/security.js`：密码和令牌处理，开发热更新复用签名密钥。
 - `src/astro`、`public/data`：复用的真实星表、连线定义和轨道算法。
 
 用户页面与 API 使用动态请求处理；API 明确返回 `Cache-Control: no-store`。站内导航关闭预取，避免提前读取受限页面数据。视频流仍由浏览器直接从 R2 读取。
@@ -67,7 +99,7 @@ npm run favicon:scale -- 1     # 恢复原始大小
 ## Vercel 部署
 
 1. 将代码提交到自己的 Git 仓库，在 Vercel 导入，选择 Next.js，Node.js 24，构建 `npm run build`；输出目录使用框架默认值，不设置 `dist`，不再配置旧 SPA 重写。页面和 `src/app/api` 会自动部署。
-2. 创建 Neon Postgres 数据库，复制带 TLS 的 pooled connection string 到 Vercel 的 `DATABASE_URL`。数据库表在 API 首次启动时自动创建；数据库账号需要建表权限。
+2. 创建 Turso 或其他远程 libSQL 数据库，在 Vercel 配置 `DATABASE_URL` 和 `TURSO_AUTH_TOKEN`。本地迁移命令使用同名配置，首次上线前对目标数据库执行 `npm run db:migrate`；结构更新也通过该命令部署。
 3. 配置下表中的环境变量。预览部署也需要自己的 `APP_ORIGIN`，必须与浏览器使用的 origin 一致。建议预览使用独立数据库与桶。
 4. 重新部署，在正式域名完成一次隐藏入口 + 邮箱验证。邮箱必须与 `ADMIN_EMAIL` 相同，该账号首次注册时成为管理员；其他新账号均为普通用户。修改 `ADMIN_EMAIL` 不会自动改变已有用户权限。
 5. 管理员添加视频，填写 R2 object key；成员可创建和更新制作项目。视频与资产用 Cloudflare 控制台上传到桶中；本站不经 Vercel 代理大型文件。
@@ -75,7 +107,8 @@ npm run favicon:scale -- 1     # 恢复原始大小
 | 环境变量 | 用途 |
 | --- | --- |
 | `APP_ORIGIN` | 正式访问源，例如 `https://your-site.vercel.app`，不要末尾斜杠 |
-| `DATABASE_URL` | Neon Postgres 连接串，使用 TLS |
+| `DATABASE_URL` | 本地 `file:` 路径或远程 libSQL 地址；Vercel 使用远程地址 |
+| `TURSO_AUTH_TOKEN` | Turso 数据库访问令牌；本地文件可留空 |
 | `SESSION_SECRET` | 至少 32 字节随机密钥，用于签名入口 cookie |
 | `ADMIN_EMAIL` | 初始管理员邮箱，必须实际验证所有权 |
 | `RESEND_API_KEY` | Resend 邮件 API key |
