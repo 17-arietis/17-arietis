@@ -1,6 +1,6 @@
-import {endpoint} from '../../../../server/http.js';
-import {users} from '../../../../server/handlers.js';
+import { endpoint } from "../../../../server/http.js";
+import { users } from "../../../../server/handlers.js";
 
-export const runtime='nodejs';
-export const dynamic='force-dynamic';
-export const GET=endpoint(users, 'admin');
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const GET = endpoint(users, "admin");
