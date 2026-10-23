@@ -4,19 +4,21 @@ generator client {
 }
 
 datasource db {
-  provider     = "sqlite"
-  url          = env("DATABASE_URL")
-  relationMode = "prisma"
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
 }
 
 model User {
-  id        String    @id
-  email     String    @unique
-  name      String
-  password  String
-  role      String
-  createdAt BigInt    @map("created_at")
-  sessions  Session[]
+  id              String     @id
+  email           String     @unique
+  name            String
+  password        String
+  role            String
+  createdAt       BigInt     @map("created_at")
+  sessions        Session[]
+  createdProjects Project[]
+  assignedTasks   Task[]
+  uploadedFiles   TaskFile[]
 
   @@map("users")
 }
@@ -46,17 +48,108 @@ model Challenge {
 }
 
 model Video {
-  id      String @id
-  payload String
+  id          String   @id
+  title       String
+  episode     String   @default("")
+  duration    String   @default("")
+  objectKey   String   @default("") @map("object_key")
+  subtitleKey String   @default("") @map("subtitle_key")
+  poster      String   @default("")
+  externalUrl String   @default("") @map("external_url")
+  tags        String   @default("[]")
+  publishedAt DateTime @default(now()) @map("published_at")
+  seriesId    String?  @map("series_id")
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: SetNull)
 
+  @@index([seriesId])
+  @@index([publishedAt])
   @@map("videos")
 }
 
-model Project {
-  id      String @id
-  payload String
+model Series {
+  id          String  @id
+  name        String
+  description String  @default("")
+  poster      String  @default("")
+  category    String  @default("")
+  sortOrder   Int     @default(0) @map("sort_order")
+  tags        String  @default("[]")
+  createdAt   String  @map("created_at")
+  updatedAt   String  @map("updated_at")
+  videos      Video[]
 
+  @@index([sortOrder])
+  @@map("series")
+}
+
+model Project {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?
+  status      String   @default("in_progress")
+  createdBy   String   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+  creator     User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  tasks       Task[]
+
+  @@index([status], map: "idx_projects_status")
+  @@index([createdBy], map: "idx_projects_creator")
   @@map("projects")
+}
+
+model Task {
+  id           Int              @id @default(autoincrement())
+  projectId    Int              @map("project_id")
+  stage        String
+  userId       String?          @map("user_id")
+  startMs      BigInt?          @map("start_ms")
+  endMs        BigInt?          @map("end_ms")
+  status       String           @default("pending")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @default(now()) @updatedAt @map("updated_at")
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee     User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  dependencies TaskDependency[] @relation("TaskPrerequisites")
+  dependents   TaskDependency[] @relation("TaskDependents")
+  files        TaskFile[]
+
+  @@index([projectId], map: "idx_tasks_project")
+  @@index([userId], map: "idx_tasks_user")
+  @@index([projectId, stage], map: "idx_tasks_project_stage")
+  @@index([projectId, startMs, endMs], map: "idx_tasks_project_time")
+  @@index([projectId, status], map: "idx_tasks_project_status")
+  @@map("tasks")
+}
+
+model TaskDependency {
+  taskId          Int  @map("task_id")
+  dependsOnTaskId Int  @map("depends_on_task_id")
+  task            Task @relation("TaskPrerequisites", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOnTask   Task @relation("TaskDependents", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnTaskId])
+  @@index([dependsOnTaskId], map: "idx_task_dependencies_upstream")
+  @@map("task_dependencies")
+}
+
+model TaskFile {
+  id           Int      @id @default(autoincrement())
+  taskId       Int      @map("task_id")
+  uploadedBy   String   @map("uploaded_by")
+  version      Int
+  originalName String   @map("original_name")
+  storageKey   String   @unique @map("storage_key")
+  sizeBytes    BigInt   @map("size_bytes")
+  mimeType     String?  @map("mime_type")
+  createdAt    DateTime @default(now()) @map("created_at")
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploader     User     @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@unique([taskId, version])
+  @@index([taskId, createdAt(sort: Desc)], map: "idx_task_files_task_created")
+  @@index([uploadedBy], map: "idx_task_files_uploader")
+  @@map("task_files")
 }
 
 model RateLimit {

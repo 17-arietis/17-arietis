@@ -50,7 +50,31 @@ npm run db:status     # 查看迁移状态
 
 数据库连接采用与参考项目相同的 `PrismaLibSQL` 适配器，运行时和 `prisma.config.ts` 使用同一配置。CLI 使用适配器模式，迁移命令先初始化标准 Prisma 迁移记录表，再运行 `prisma migrate deploy`，本地文件和远程服务走相同流程。构建和安装自动生成 Prisma Client；构建不会执行数据库迁移。
 
-业务读写使用 Prisma 模型查询；验证码消费、账号和会话创建，以及角色修改和会话注销使用事务。视频和项目保留现有 JSON 文本字段，迁移不重写资源数据。没有引入 PostgreSQL 驱动或运行时自动建表。后续结构更新应生成新的迁移，不修改已应用的迁移文件。
+业务读写使用 Prisma 模型查询；验证码消费、账号和会话创建，以及角色修改和会话注销使用事务。视频和项目均使用独立字段；`tags` 在 SQLite 中以 JSON 数组文本保存。项目任务、依赖和文件版本有独立数据表及数据库约束。没有引入 PostgreSQL 驱动或运行时自动建表。后续结构更新应生成新的迁移，不修改已应用的迁移文件。
+
+## 本地管理用户和密码
+
+在项目根目录配置 `.env` 并先执行 `npm run db:migrate`，无需启动网站即可直接管理用户：
+
+```sh
+# 创建管理员；随后在终端隐藏输入并确认密码
+npm run user -- create --email admin@example.com --name "管理员" --role admin
+
+# 修改昵称、邮箱和角色；只需提供要修改的字段
+npm run user -- edit --email admin@example.com --name "新昵称" --new-email owner@example.com --role member
+
+# 重设密码；随后在终端隐藏输入并确认密码
+npm run user -- password --email owner@example.com
+
+# 查看完整用法
+npm run user -- --help
+```
+
+创建用户默认角色为 `user`，可选 `guest`、`user`、`member`、`admin`。昵称为 1–40 个字符，密码为 10–128 个字符，与网页登录规则一致。`--email` 用于定位已有账号，`--new-email` 用于修改邮箱；编辑时未指定的字段保持原值。创建和重设密码也支持 `--password "新密码"`，`edit` 可以用该参数同时修改资料和密码。
+
+重设密码也支持 `npm run user -- password owner@example.com`。部分 Windows PowerShell 的 `npm.ps1` 会吞掉参数分隔符和 `--email`，命令已兼容其传入的邮箱位置参数；需要完整传递创建或编辑选项时，在 PowerShell 中使用 `npm.cmd run user -- ...`。
+
+命令读取根目录 `.env`，已有环境变量优先；不会读取 `.env.local`，与迁移命令一致。操作的是 `DATABASE_URL` 指向的数据库，也支持从本地管理远程 libSQL / Turso。创建账号直接生效，不经过星空入口或邮件验证，角色以 `--role` 为准，不根据 `ADMIN_EMAIL` 自动提权。密码沿用网站的 scrypt 加盐哈希；修改邮箱、角色或密码会在同一事务内注销旧会话并清除相关待验证注册记录。仅修改昵称时保留登录状态。重复邮箱、无效输入或不存在的账号会报错退出，不覆盖其他账号。
 
 ## 邮件注册
 
@@ -85,7 +109,7 @@ npm run favicon:scale -- 1     # 恢复原始大小
 
 - `src/app/page.jsx`：匿名星空首页；已有权限用户自动进入站内，可用 `/?sky=1` 返回星空。
 - `src/app/station/*/page.jsx`：观测站、影像档案、制作工坊和成员管理的独立服务端页面，每次请求检查角色并读取初始数据。
-- `src/app/api/**/route.js`：原生 Next Route Handlers，保留 `/api/auth/*`、`/api/videos`、`/api/projects`、`/api/users` 接口协议。
+- `src/app/api/**/route.js`：原生 Next Route Handlers，提供 `/api/auth/*`、`/api/series`、`/api/videos`、`/api/projects`、`/api/users` 接口。
 - `src/components`：React 客户端界面。Three.js 星空仅在需要时动态加载，动画和标签投影不逐帧触发 React 渲染。
 - `src/lib/session.js` / `station.jsx`：服务端会话、页面权限和初始数据读取。请求内去重，不跨用户缓存。
 - `server/auth.js` / `http.js` / `handlers.js` / `resources.js`：共享会话、请求校验与业务服务；API 和页面共用角色规则。
@@ -94,7 +118,17 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `server/security.js`：密码和令牌处理，开发热更新复用签名密钥。
 - `src/astro`、`public/data`：复用的真实星表、连线定义和轨道算法。
 
-用户页面与 API 使用动态请求处理；API 明确返回 `Cache-Control: no-store`。站内导航关闭预取，避免提前读取受限页面数据。视频流仍由浏览器直接从 R2 读取。
+用户页面与 API 使用动态请求处理；API 明确返回 `Cache-Control: no-store`。站内导航关闭预取，避免提前读取受限页面数据。视频流仍由浏览器直接从 S3 读取。
+
+## 系列和视频元信息
+
+正式资源站从数据库读取内容。Series 保存名称、简介、封面地址、分类、标签、排序及创建/更新时间；已移除副标题、更新频率、推荐和连载状态。首页按系列排序取首项。
+
+Video 已展开为独立列：id、title、series_id、episode、duration、object_key、subtitle_key、poster、external_url、tags、published_at；已移除 payload、副标题、简介、分类和年份。管理员表单与接口同步采用新字段，普通用户接口仍隐藏 S3 私有文件路径。
+
+项目使用 projects、tasks、task_dependencies、task_files 四表结构，详细说明见 [数据表说明](docs/database-schema.md)。项目进度由 done 任务数 / 总任务数计算，阶段进度和成员列表同样从任务读取，不再提供手动进度滑块。创建人取当前会话用户。
+
+执行 npm run db:generate 后再执行 npm run db:migrate，并重启服务。迁移前备份数据库。此次迁移会按要求删除字段；旧项目的期号并入标题，阶段转换成未指定时间段和认领人的任务。旧数据无创建人，使用不可登录的“历史项目迁移”账户标记；原始信息保留在迁移前的数据库备份里。
 
 ## Vercel 部署
 
@@ -102,27 +136,29 @@ npm run favicon:scale -- 1     # 恢复原始大小
 2. 创建 Turso 或其他远程 libSQL 数据库，在 Vercel 配置 `DATABASE_URL` 和 `TURSO_AUTH_TOKEN`。本地迁移命令使用同名配置，首次上线前对目标数据库执行 `npm run db:migrate`；结构更新也通过该命令部署。
 3. 配置下表中的环境变量。预览部署也需要自己的 `APP_ORIGIN`，必须与浏览器使用的 origin 一致。建议预览使用独立数据库与桶。
 4. 重新部署，在正式域名完成一次隐藏入口 + 邮箱验证。邮箱必须与 `ADMIN_EMAIL` 相同，该账号首次注册时成为管理员；其他新账号均为普通用户。修改 `ADMIN_EMAIL` 不会自动改变已有用户权限。
-5. 管理员添加视频，填写 R2 object key；成员可创建和更新制作项目。视频与资产用 Cloudflare 控制台上传到桶中；本站不经 Vercel 代理大型文件。
+5. 相关字幕组项目成员手动上传视频与字幕到 S3 私有桶，并记录对象路径；管理员在站内手动填写系列、标题、期数和对象路径。封面上传到公开资产位置后，管理员手动填写封面地址。成员可创建和更新制作项目；本站不经 Vercel 代理大型文件。
 
-| 环境变量 | 用途 |
-| --- | --- |
-| `APP_ORIGIN` | 正式访问源，例如 `https://your-site.vercel.app`，不要末尾斜杠 |
-| `DATABASE_URL` | 本地 `file:` 路径或远程 libSQL 地址；Vercel 使用远程地址 |
-| `TURSO_AUTH_TOKEN` | Turso 数据库访问令牌；本地文件可留空 |
-| `SESSION_SECRET` | 至少 32 字节随机密钥，用于签名入口 cookie |
-| `ADMIN_EMAIL` | 初始管理员邮箱，必须实际验证所有权 |
-| `RESEND_API_KEY` | Resend 邮件 API key |
-| `MAIL_FROM` | 已在 Resend 验证域名的发件人 |
-| `R2_ACCOUNT_ID` | Cloudflare 账号 ID |
-| `R2_ACCESS_KEY_ID` | R2 S3 API 访问密钥 ID |
-| `R2_SECRET_ACCESS_KEY` | R2 S3 API 密钥 |
-| `R2_BUCKET` | 私有桶名称 |
+| 环境变量               | 用途                                                          |
+| ---------------------- | ------------------------------------------------------------- |
+| `APP_ORIGIN`           | 正式访问源，例如 `https://your-site.vercel.app`，不要末尾斜杠 |
+| `DATABASE_URL`         | 本地 `file:` 路径或远程 libSQL 地址；Vercel 使用远程地址      |
+| `TURSO_AUTH_TOKEN`     | Turso 数据库访问令牌；本地文件可留空                          |
+| `SESSION_SECRET`       | 至少 32 字节随机密钥，用于签名入口 cookie                     |
+| `ADMIN_EMAIL`          | 初始管理员邮箱，必须实际验证所有权                            |
+| `RESEND_API_KEY`       | Resend 邮件 API key                                           |
+| `MAIL_FROM`            | 已在 Resend 验证域名的发件人                                  |
+| `S3_ENDPOINT`          | S3 兼容存储的完整 HTTPS 端点                                   |
+| `S3_ACCESS_KEY_ID`     | 访问密钥 ID                                                   |
+| `S3_SECRET_ACCESS_KEY` | 访问密钥                                                      |
+| `S3_BUCKET`            | 存储桶名称                                                    |
 
 只在 Vercel 服务端环境变量中配置凭证，不能使用 `NEXT_PUBLIC_` 前缀。`.env.example` 可复制为 `.env` 用于本地连接，`.env` 不提交。
 
-## R2 设置
+## S3 存储
 
-桶保持私有，使用只允许目标桶读取的 S3 API token。视频采用浏览器可播放的 MP4（H.264/AAC）或 WebM；字幕使用 WebVTT (`.vtt`, `Content-Type: text/vtt`)。直接填写 `videos/episode-01.mp4` 这样的 object key，不填写公开下载地址。
+视频、字幕和封面由负责该节目的字幕组项目成员手动上传。管理员在站内手动建立或编辑系列与视频记录，明确填写标题、所属系列、期数、发布时间、视频对象路径、字幕对象路径和公开封面地址。系统按数据库中填写的对象路径生成视频播放链接，不扫描存储桶，也不根据文件名推断或自动绑定标题、系列、期数、日期、字幕及封面；视频播放始终使用 S3 签名地址。
+
+视频桶保持私有，使用只允许目标桶读取的 S3 API token。视频采用浏览器可播放的 MP4（H.264/AAC）或 WebM；字幕使用 WebVTT (`.vtt`, `Content-Type: text/vtt`)。在视频记录中填写完整 object key，不填写公开下载地址。
 
 生产封面可填写 R2 独立公开资产桶的 HTTPS 自定义域名地址（封面本身无访问控制）；受限视频和字幕必须放在私有桶。仓库里的 SVG 海报和 logo 是 UI 演示资产。
 
@@ -134,7 +170,12 @@ R2 桶 CORS 示例，域名替换为正式站点与需要的预览站点：
     "AllowedOrigins": ["https://your-site.vercel.app"],
     "AllowedMethods": ["GET", "HEAD"],
     "AllowedHeaders": ["Range"],
-    "ExposeHeaders": ["Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
+    "ExposeHeaders": [
+      "Content-Length",
+      "Content-Range",
+      "Accept-Ranges",
+      "ETag"
+    ],
     "MaxAgeSeconds": 3600
   }
 ]
@@ -142,14 +183,16 @@ R2 桶 CORS 示例，域名替换为正式站点与需要的预览站点：
 
 播放接口先验证登录，再签发有效期 4 小时的 R2 URL，以覆盖长视频和拖动播放的新 Range 请求。该链接在有效期内可被持有者使用；更改权限会注销该用户会话，但已签发链接需等待到期。此方案不是 DRM。不能把 R2 私有桶开启公共访问。
 
+没有外挂字幕时使用原生视频加载，无需额外设置 CORS 即可播放；外挂字幕启用匿名跨域加载，需要按上方示例允许站点来源。
+
 ## 权限和边界
 
-| 角色 | 成片 | 项目进度 | 编辑项目 | 发布资源 | 编辑用户权限 |
-| --- | --- | --- | --- | --- | --- |
-| 游客 / 无权限账号 | — | — | — | — | — |
-| 普通用户 | ✓ | — | — | — | — |
-| 字幕组成员 | ✓ | ✓ | ✓ | — | — |
-| 管理员 | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 角色              | 成片 | 项目进度 | 编辑项目 | 发布资源 | 编辑用户权限 |
+| ----------------- | ---- | -------- | -------- | -------- | ------------ |
+| 游客 / 无权限账号 | —    | —        | —        | —        | —            |
+| 普通用户          | ✓    | —        | —        | —        | —            |
+| 字幕组成员        | ✓    | ✓        | ✓        | —        | —            |
+| 管理员            | ✓    | ✓        | ✓        | ✓        | ✓            |
 
 角色在每次 API 请求中从数据库读取，不信任前端角色。权限修改会清除目标用户会话，管理员不能修改自己的权限。密码使用带独立随机盐的 scrypt；会话使用随机 token，只保存其 SHA-256 摘要，cookie 为 HttpOnly + SameSite，生产启用 Secure。注册验证码 10 分钟有效、最多尝试 5 次，登录/注册限流保存在数据库中。
 
