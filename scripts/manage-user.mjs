@@ -2,6 +2,7 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
+import { clearLine, cursorTo, moveCursor } from "node:readline";
 import { Writable } from "node:stream";
 import { getPrisma, closeDatabase } from "../server/db.js";
 import { cleanUser, fail, roles } from "../server/auth.js";
@@ -28,8 +29,9 @@ edit 只有提供 --password 时才修改密码；其余未指定字段保持原
 
 async function promptPassword() {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
-    throw fail(400, "当前终端无法隐藏输入，请使用 --password 指定密码");
+    throw fail(400, "当前终端无法交互输入，请使用 --password 指定密码");
   let muted = false;
+  let prompt = "";
   const output = new Writable({
     write(chunk, encoding, callback) {
       if (!muted) process.stdout.write(chunk, encoding);
@@ -37,10 +39,23 @@ async function promptPassword() {
     },
   });
   const terminal = createInterface({ input: process.stdin, output, terminal: true });
+  function renderMask(_character, key) {
+    if (!muted || key?.name === "return" || key?.name === "enter" ||
+      (key?.ctrl && ["c", "d"].includes(key.name))) return;
+    // Readline has already applied the keystroke. Redraw only stars, including
+    // after backspace, paste and cursor edits; never send its raw line to stdout.
+    cursorTo(process.stdout, 0);
+    clearLine(process.stdout, 0);
+    process.stdout.write(prompt + "*".repeat(Array.from(terminal.line).length));
+    const suffixLength = Array.from(terminal.line.slice(terminal.cursor)).length;
+    if (suffixLength) moveCursor(process.stdout, -suffixLength, 0);
+  }
+  process.stdin.on("keypress", renderMask);
   const controller = new AbortController();
   terminal.on("SIGINT", () => controller.abort());
   terminal.on("close", () => controller.abort());
   async function question(label) {
+    prompt = label;
     const answer = terminal.question(label, { signal: controller.signal });
     muted = true;
     try {
@@ -51,7 +66,7 @@ async function promptPassword() {
     }
   }
   try {
-    const password = await question("新密码（输入隐藏）：");
+    const password = await question("新密码：");
     if (password !== (await question("再次输入密码：")))
       throw fail(400, "两次输入的密码不一致，未保存");
     return password;
@@ -59,6 +74,7 @@ async function promptPassword() {
     if (controller.signal.aborted) throw fail(400, "已取消，未保存");
     throw error;
   } finally {
+    process.stdin.removeListener("keypress", renderMask);
     terminal.close();
     output.end();
   }
