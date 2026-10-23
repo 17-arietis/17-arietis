@@ -1,5 +1,5 @@
 import { getPrisma, production } from "./db.js";
-import { hash, token } from "./security.js";
+import { hash } from "./security.js";
 
 export const roleOrder = { guest: 0, user: 1, member: 2, admin: 3 };
 export const roles = Object.keys(roleOrder);
@@ -21,30 +21,6 @@ export function hasRole(user, minimum) {
 export function requireRole(user, minimum) {
   if (!user) throw fail(401, "请先登录");
   if (!hasRole(user, minimum)) throw fail(403, "当前账号没有访问权限");
-}
-export async function findSessionUser(raw) {
-  if (!raw) return null;
-  const session = await getPrisma().session.findFirst({
-    where: { token: hash(raw), expires: { gt: BigInt(Date.now()) } },
-    select: {
-      user: { select: { id: true, email: true, name: true, role: true } },
-    },
-  });
-  return session?.user ? cleanUser(session.user) : null;
-}
-export async function createSession(user, db = getPrisma()) {
-  const raw = token();
-  await db.session.create({
-    data: {
-      token: hash(raw),
-      userId: user.id,
-      expires: BigInt(Date.now() + 7 * 86400000),
-    },
-  });
-  return {
-    user: cleanUser(user),
-    cookie: cookie("arietis_session", raw, 7 * 86400),
-  };
 }
 export function cookie(name, value, maxAge) {
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${production ? "; Secure" : ""}`;

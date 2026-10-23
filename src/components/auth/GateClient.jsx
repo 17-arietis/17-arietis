@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { signIn } from "next-auth/react";
 
 const SkyGate = dynamic(() => import("../sky/SkyGate.jsx"), {
   ssr: false,
@@ -23,6 +24,20 @@ async function request(path, body) {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "请求失败");
   return data;
+}
+
+async function authenticate(provider, credentials) {
+  const result = await signIn(provider, { ...credentials, redirect: false });
+  if (!result || result.error) {
+    const messages = {
+      invalid_credentials: "邮箱或密码不正确",
+      invalid_code: "验证码无效、过期或尝试次数过多",
+      account_disabled: "此账号暂无站内访问权限",
+      email_registered: "邮箱已注册，请直接登录",
+      rate_limited: "尝试次数过多，请稍后再试",
+    };
+    throw new Error(messages[result?.code] || "登录失败，请稍后重试");
+  }
 }
 
 function AuthDialog({ mode, development, onMode, onClose, onEnter }) {
@@ -83,14 +98,13 @@ function AuthDialog({ mode, development, onMode, onClose, onEnter }) {
     setBusy(true);
     setError("");
     try {
-      if (challenge)
-        onEnter(
-          (await request("/auth/verify", { challengeId: challenge, code }))
-            .user,
-        );
-      else if (mode === "login")
-        onEnter((await request("/auth/login", { email, password })).user);
-      else {
+      if (challenge) {
+        await authenticate("verification", { challengeId: challenge, code });
+        onEnter();
+      } else if (mode === "login") {
+        await authenticate("credentials", { email, password });
+        onEnter();
+      } else {
         const data = await request("/auth/register", { email, password, name });
         setChallenge(data.challengeId);
         setDevCode(data.developmentCode || "");
@@ -105,7 +119,8 @@ function AuthDialog({ mode, development, onMode, onClose, onEnter }) {
     setBusy(true);
     setError("");
     try {
-      onEnter((await request("/auth/demo", { role })).user);
+      await authenticate("demo", { role });
+      onEnter();
     } catch (error) {
       setError(error.message);
     } finally {

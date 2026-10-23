@@ -1,13 +1,12 @@
 import "server-only";
 import { cache } from "react";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { findSessionUser, hasRole } from "../../server/auth.js";
+import { hasRole } from "../../server/auth.js";
+import { auth } from "../../server/auth-session.js";
 
 // React.cache deduplicates within one render request, never between users.
 export const getCurrentUser = cache(async () => {
-  const jar = await cookies();
-  return findSessionUser(jar.get("arietis_session")?.value);
+  return (await auth())?.user || null;
 });
 export async function requirePageRole(minimum = "user") {
   const user = await getCurrentUser();

@@ -14,24 +14,13 @@ model User {
   name            String
   password        String
   role            String
+  authVersion     Int        @default(0) @map("auth_version")
   createdAt       BigInt     @map("created_at")
-  sessions        Session[]
   createdProjects Project[]
   assignedTasks   Task[]
   uploadedFiles   TaskFile[]
 
   @@map("users")
-}
-
-model Session {
-  token   String @id
-  userId  String @map("user_id")
-  expires BigInt
-  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([expires])
-  @@map("sessions")
 }
 
 model Challenge {

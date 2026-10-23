@@ -22,6 +22,13 @@ export async function passwordMatches(password, saved) {
 // Keep the development signing key across Next.js hot reloads and route bundles.
 const secretKey = Symbol.for("17-arietis.development-secret");
 const localSecret = (globalThis[secretKey] ||= token());
+export function authSecret() {
+  const value = process.env.AUTH_SECRET;
+  if (value && value.length >= 32) return value;
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL)
+    throw new Error("AUTH_SECRET must contain at least 32 characters");
+  return localSecret;
+}
 function secret() {
   if (
     (process.env.NODE_ENV === "production" || process.env.VERCEL) &&

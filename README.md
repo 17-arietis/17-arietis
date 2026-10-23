@@ -1,6 +1,6 @@
 # 17 Arietis · 星间观测站
 
-Next.js 16 App Router + React 19 星空隐藏入口 / 字幕组项目管理 / 视频资源站。Vercel 部署页面与 Route Handlers，Cloudflare R2 私有桶保存视频和字幕，Prisma + libSQL 保存账号、会话和项目，支持本地 SQLite 文件或 Turso 等远程 libSQL 服务。
+Next.js 16 App Router + React 19 星空隐藏入口 / 字幕组项目管理 / 视频资源站。Vercel 部署页面与 Route Handlers，Cloudflare R2 私有桶保存视频和字幕，Auth.js 管理 JWT 会话，Prisma + libSQL 保存账号和项目，支持本地 SQLite 文件或 Turso 等远程 libSQL 服务。
 
 ## 本地运行
 
@@ -22,7 +22,7 @@ npm test
 npm run build
 ```
 
-`npm run start` 启动生产构建，要求先配置数据库、密钥并执行迁移。数据库地址始终来自 `DATABASE_URL`，不会自动切换或回退。Next.js 自动读取 `.env` / `.env.local`；Prisma CLI 和迁移脚本读取根目录 `.env`。`APP_ORIGIN` 必须与实际访问地址一致（`localhost` 与 `127.0.0.1` 是不同源）。
+`npm run start` 启动生产构建，要求先配置数据库、密钥并执行迁移。Auth.js 会话迁移、AUTH_SECRET 配置和旧登录失效说明见 [JWT 迁移说明](docs/auth-jwt-migration.md)。数据库地址始终来自 `DATABASE_URL`，不会自动切换或回退。Next.js 自动读取 `.env` / `.env.local`；Prisma CLI 和迁移脚本读取根目录 `.env`。`APP_ORIGIN` 必须与实际访问地址一致（`localhost` 与 `127.0.0.1` 是不同源）。
 
 ## 数据库配置和迁移
 
@@ -50,7 +50,7 @@ npm run db:status     # 查看迁移状态
 
 数据库连接采用与参考项目相同的 `PrismaLibSQL` 适配器，运行时和 `prisma.config.ts` 使用同一配置。CLI 使用适配器模式，迁移命令先初始化标准 Prisma 迁移记录表，再运行 `prisma migrate deploy`，本地文件和远程服务走相同流程。构建和安装自动生成 Prisma Client；构建不会执行数据库迁移。
 
-业务读写使用 Prisma 模型查询；验证码消费、账号和会话创建，以及角色修改和会话注销使用事务。视频和项目均使用独立字段；`tags` 在 SQLite 中以 JSON 数组文本保存。项目任务、依赖和文件版本有独立数据表及数据库约束。没有引入 PostgreSQL 驱动或运行时自动建表。后续结构更新应生成新的迁移，不修改已应用的迁移文件。
+业务读写使用 Prisma 模型查询；验证码消费和账号创建，以及角色修改和 authVersion 递增使用事务。视频和项目均使用独立字段；`tags` 在 SQLite 中以 JSON 数组文本保存。项目任务、依赖和文件版本有独立数据表及数据库约束。没有引入 PostgreSQL 驱动或运行时自动建表。后续结构更新应生成新的迁移，不修改已应用的迁移文件。
 
 ## 本地管理用户和密码
 
@@ -74,7 +74,7 @@ npm run user -- --help
 
 重设密码也支持 `npm run user -- password owner@example.com`。部分 Windows PowerShell 的 `npm.ps1` 会吞掉参数分隔符和 `--email`，命令已兼容其传入的邮箱位置参数；需要完整传递创建或编辑选项时，在 PowerShell 中使用 `npm.cmd run user -- ...`。
 
-命令读取根目录 `.env`，已有环境变量优先；不会读取 `.env.local`，与迁移命令一致。操作的是 `DATABASE_URL` 指向的数据库，也支持从本地管理远程 libSQL / Turso。创建账号直接生效，不经过星空入口或邮件验证，角色以 `--role` 为准，不根据 `ADMIN_EMAIL` 自动提权。密码沿用网站的 scrypt 加盐哈希；修改邮箱、角色或密码会在同一事务内注销旧会话并清除相关待验证注册记录。仅修改昵称时保留登录状态。重复邮箱、无效输入或不存在的账号会报错退出，不覆盖其他账号。
+命令读取根目录 `.env`，已有环境变量优先；不会读取 `.env.local`，与迁移命令一致。操作的是 `DATABASE_URL` 指向的数据库，也支持从本地管理远程 libSQL / Turso。创建账号直接生效，不经过星空入口或邮件验证，角色以 `--role` 为准，不根据 `ADMIN_EMAIL` 自动提权。密码沿用网站的 scrypt 加盐哈希；修改邮箱、角色或密码会在同一事务内递增用户 authVersion，使旧 JWT 在后续请求中失效，并清除相关待验证注册记录。仅修改昵称时保留登录状态。重复邮箱、无效输入或不存在的账号会报错退出，不覆盖其他账号。
 
 ## 邮件注册
 
@@ -111,8 +111,9 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `src/app/station/*/page.jsx`：观测站、影像档案、制作工坊和成员管理的独立服务端页面，每次请求检查角色并读取初始数据。
 - `src/app/api/**/route.js`：原生 Next Route Handlers，提供 `/api/auth/*`、`/api/series`、`/api/videos`、`/api/projects`、`/api/users` 接口。
 - `src/components`：React 客户端界面。Three.js 星空仅在需要时动态加载，动画和标签投影不逐帧触发 React 渲染。
-- `src/lib/session.js` / `station.jsx`：服务端会话、页面权限和初始数据读取。请求内去重，不跨用户缓存。
-- `server/auth.js` / `http.js` / `handlers.js` / `resources.js`：共享会话、请求校验与业务服务；API 和页面共用角色规则。
+- `src/lib/session.js` / `station.js`：服务端会话、页面权限和初始数据读取。请求内去重，不跨用户缓存。
+- `server/auth-session.js`：Auth.js 配置、JWT 与 authVersion 验证；`server/credentials.js`：密码登录、验证码注册验证和开发演示凭据。
+- `server/auth.js` / `http.js` / `handlers.js` / `resources.js`：共享角色检查、请求校验与业务服务；API 和页面共用身份与角色规则。
 - `server/db.js` / `database-config.js`：Prisma 单例与 libSQL 地址配置；开发热更新复用客户端。
 - `prisma/schema.prisma` / `prisma/migrations`：数据模型与版本化迁移；`scripts/migrate-db.mjs` 应用迁移。
 - `server/security.js`：密码和令牌处理，开发热更新复用签名密钥。
@@ -143,6 +144,7 @@ Video 已展开为独立列：id、title、series_id、episode、duration、obje
 | `APP_ORIGIN`           | 正式访问源，例如 `https://your-site.vercel.app`，不要末尾斜杠 |
 | `DATABASE_URL`         | 本地 `file:` 路径或远程 libSQL 地址；Vercel 使用远程地址      |
 | `TURSO_AUTH_TOKEN`     | Turso 数据库访问令牌；本地文件可留空                          |
+| `AUTH_SECRET`          | 至少 32 个字符的随机密钥，用于 Auth.js 加密 JWT；各实例保持一致 |
 | `SESSION_SECRET`       | 至少 32 字节随机密钥，用于签名入口 cookie                     |
 | `ADMIN_EMAIL`          | 初始管理员邮箱，必须实际验证所有权                            |
 | `RESEND_API_KEY`       | Resend 邮件 API key                                           |
@@ -194,7 +196,7 @@ R2 桶 CORS 示例，域名替换为正式站点与需要的预览站点：
 | 字幕组成员        | ✓    | ✓        | ✓        | —        | —            |
 | 管理员            | ✓    | ✓        | ✓        | ✓        | ✓            |
 
-角色在每次 API 请求中从数据库读取，不信任前端角色。权限修改会清除目标用户会话，管理员不能修改自己的权限。密码使用带独立随机盐的 scrypt；会话使用随机 token，只保存其 SHA-256 摘要，cookie 为 HttpOnly + SameSite，生产启用 Secure。注册验证码 10 分钟有效、最多尝试 5 次，登录/注册限流保存在数据库中。
+角色在每次 API 请求中从数据库读取，不信任前端角色。权限修改会递增目标用户的 authVersion，使旧 JWT 在后续请求中失效；管理员不能修改自己的权限。密码使用带独立随机盐的 scrypt；会话由 Auth.js 管理，使用加密 JWT 和 HttpOnly + SameSite Cookie，HTTPS 下启用 Secure。数据库不再保存 Session。普通退出只清除当前浏览器 Cookie，不撤销其他设备或事先复制的 JWT。注册验证码 10 分钟有效、最多尝试 5 次，登录/注册限流保存在数据库中。
 
 星空入口属于可发现的前端谜题。公开 JavaScript 必然包含目标星和解谜逻辑，不能作为防恶意注册的秘密或真正授权措施；邮箱验证与服务端权限负责实际数据访问控制。
 

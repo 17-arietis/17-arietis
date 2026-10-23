@@ -36,7 +36,6 @@ test("station mutations enforce roles, validate writes and revoke sessions after
     const db = database.getPrisma();
     const { executeStationMutation: mutate } =
       await import("../server/station-mutations.js");
-    const { createSession } = await import("../server/auth.js");
     const [admin, member, user] = await Promise.all(
       ["admin", "member", "user"].map((role) =>
         db.user.create({
@@ -122,13 +121,12 @@ test("station mutations enforce roles, validate writes and revoke sessions after
     assert.ok(
       (await mutate(admin, "role", { id: user.id, role: "unknown" })).error,
     );
-    await createSession(user);
-    assert.equal(await db.session.count({ where: { userId: user.id } }), 1);
+    assert.equal(user.authVersion, 0);
     assert.deepEqual(
       await mutate(admin, "role", { id: user.id, role: "member" }),
       { ok: true },
     );
-    assert.equal(await db.session.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 1);
     assert.equal(
       (await db.user.findUnique({ where: { id: user.id } })).role,
       "member",

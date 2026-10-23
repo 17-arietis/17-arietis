@@ -74,7 +74,7 @@ test("resource migration flattens columns and preserves auth, resource links and
       sql: "INSERT INTO projects(id,payload) VALUES (?,?)",
       args: ["old-project", JSON.stringify(project)],
     });
-    for (const name of migrationNames.slice(1))
+    for (const name of migrationNames.slice(1).filter((name) => name <= "20261018000000_resource_workflow"))
       await db.executeMultiple(await sql(name));
     const columns = async (table) =>
       (await db.execute(`PRAGMA table_info(${table})`)).rows.map((r) => r.name);

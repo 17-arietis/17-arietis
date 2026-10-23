@@ -1,5 +1,6 @@
+import { auth } from "./auth-session.js";
 import { production } from "./db.js";
-import { fail, findSessionUser, parseCookies, requireRole } from "./auth.js";
+import { fail, parseCookies, requireRole } from "./auth.js";
 
 const MAX_BODY = 100 * 1024;
 async function readJson(request) {
@@ -63,8 +64,21 @@ export function jsonResponse(data, status = 200, cookies = []) {
   for (const value of cookies) headers.append("Set-Cookie", value);
   return new Response(JSON.stringify(data), { status, headers });
 }
+function errorResponse(error) {
+  const status = error.status || 500;
+  if (status >= 500) console.error(error.message);
+  return jsonResponse(
+    {
+      error:
+        status >= 500 && status !== 503
+          ? "服务暂时不可用，请稍后重试"
+          : error.message,
+    },
+    status,
+  );
+}
 export function endpoint(handler, minimum) {
-  return async (request, context = {}) => {
+  const authenticated = auth(async (request, context = {}) => {
     try {
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method))
         checkOrigin(request);
@@ -72,7 +86,7 @@ export function endpoint(handler, minimum) {
         ? {}
         : await readJson(request);
       const cookies = parseCookies(request.headers.get("cookie") || "");
-      const user = await findSessionUser(cookies.arietis_session);
+      const user = request.auth?.user || null;
       if (minimum) requireRole(user, minimum);
       const params = (await context.params) || {};
       // Vercel overwrites this header; untrusted forwarding headers are ignored locally.
@@ -93,17 +107,14 @@ export function endpoint(handler, minimum) {
         result.cookies || [],
       );
     } catch (error) {
-      const status = error.status || 500;
-      if (status >= 500) console.error(error.message);
-      return jsonResponse(
-        {
-          error:
-            status >= 500 && status !== 503
-              ? "服务暂时不可用，请稍后重试"
-              : error.message,
-        },
-        status,
-      );
+      return errorResponse(error);
+    }
+  });
+  return async (request, context) => {
+    try {
+      return await (await authenticated)(request, context);
+    } catch (error) {
+      return errorResponse(error);
     }
   };
 }

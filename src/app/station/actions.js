@@ -1,12 +1,10 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "../../lib/session.js";
 import { executeStationMutation } from "../../../server/station-mutations.js";
-import { logout } from "../../../server/handlers.js";
-import { production } from "../../../server/db.js";
+import { signOut } from "../../../server/auth-session.js";
 
 async function mutate(operation, input) {
   const result = await executeStationMutation(
@@ -35,18 +33,8 @@ export async function changeMemberRole(input) {
 }
 
 export async function logoutAction() {
-  const jar = await cookies();
   try {
-    await logout({
-      cookies: { arietis_session: jar.get("arietis_session")?.value },
-    });
-    jar.set("arietis_session", "", {
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: production,
-      maxAge: 0,
-    });
+    await signOut({ redirect: false });
   } catch {
     return { error: "退出失败，请稍后重试。" };
   }

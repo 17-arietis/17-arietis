@@ -2,16 +2,13 @@ import { randomUUID, randomInt } from "node:crypto";
 import { getPrisma, production } from "./db.js";
 import {
   hash,
-  token,
   passwordHash,
-  passwordMatches,
   gateToken,
   validGate,
 } from "./security.js";
 import {
   cleanUser,
   cookie,
-  createSession,
   fail,
   limit,
   roles,
@@ -34,7 +31,6 @@ import {
   projectDto,
   projectId,
 } from "./resources.js";
-import { seedDemo } from "./seed.js";
 import { sendVerificationEmail } from "./mail.js";
 
 export const health = async () => ({
@@ -94,92 +90,6 @@ export async function register({ body, cookies, address }) {
       message: "验证码已发送，10 分钟内有效",
     },
   };
-}
-export async function verify({ body, address }) {
-  await limit(`verify:${address}`, 30);
-  const id = field(body, "challengeId", 100),
-    code = field(body, "code", 6);
-  const db = getPrisma();
-  const [challenge] = await db.challenge.updateManyAndReturn({
-    where: { id, expires: { gt: BigInt(Date.now()) }, attempts: { lt: 5 } },
-    data: { attempts: { increment: 1 } },
-  });
-  if (!challenge || hash(code) !== challenge.code)
-    throw fail(400, "验证码无效、过期或尝试次数过多");
-  const saved = JSON.parse(challenge.payload);
-  const user = {
-    id: randomUUID(),
-    email: challenge.email,
-    name: saved.name,
-    role:
-      challenge.email === process.env.ADMIN_EMAIL?.trim().toLowerCase()
-        ? "admin"
-        : "user",
-  };
-  let session;
-  try {
-    session = await db.$transaction(async (tx) => {
-      const claimed = await tx.challenge.deleteMany({ where: { id } });
-      if (!claimed.count) throw fail(400, "此验证码已使用");
-      const created = await tx.user.create({
-        data: {
-          ...user,
-          password: saved.password,
-          createdAt: BigInt(Date.now()),
-        },
-      });
-      return createSession(created, tx);
-    });
-  } catch (error) {
-    if (error.code === "P2002") throw fail(409, "邮箱已注册，请登录");
-    throw error;
-  }
-  return {
-    data: { user: session.user },
-    cookies: [cookie("arietis_gate", "", 0), session.cookie],
-  };
-}
-export async function login({ body, address }) {
-  const email = emailField(body),
-    password = field(body, "password", 128);
-  await limit(`login-ip:${address}`, 30);
-  await limit(`login:${email}`, 10);
-  const user = await getPrisma().user.findUnique({ where: { email } });
-  if (!user || !(await passwordMatches(password, user.password)))
-    throw fail(401, "邮箱或密码不正确");
-  if (user.role === "guest") throw fail(403, "此账号暂无站内访问权限");
-  const session = await createSession(user);
-  return { data: { user: session.user }, cookies: [session.cookie] };
-}
-export async function logout({ cookies }) {
-  if (cookies.arietis_session)
-    await getPrisma().session.deleteMany({
-      where: { token: hash(cookies.arietis_session) },
-    });
-  return { data: { ok: true }, cookies: [cookie("arietis_session", "", 0)] };
-}
-export async function demo({ body }) {
-  if (production) throw fail(404, "接口不存在");
-  const role =
-    roles.includes(body.role) && body.role !== "guest" ? body.role : "user";
-  const id = `demo-${role}`;
-  const user = await getPrisma().user.upsert({
-    where: { id },
-    create: {
-      id,
-      email: `${role}@example.invalid`,
-      name: { user: "观星旅人", member: "字幕组成员", admin: "观测站管理员" }[
-        role
-      ],
-      password: await passwordHash(token()),
-      role,
-      createdAt: BigInt(Date.now()),
-    },
-    update: {},
-  });
-  await seedDemo(user);
-  const session = await createSession(user);
-  return { data: { user: session.user }, cookies: [session.cookie] };
 }
 export const videos = async ({ user }) => ({
   data: { videos: await listVideos(user) },
@@ -281,10 +191,9 @@ export async function updateUser({ body, params, user }) {
   const updated = await getPrisma().$transaction(async (db) => {
     const changed = await db.user.updateMany({
       where: { id: params.id },
-      data: { role },
+      data: { role, authVersion: { increment: 1 } },
     });
     if (!changed.count) throw fail(404, "用户不存在");
-    await db.session.deleteMany({ where: { userId: params.id } });
     return db.user.findUnique({ where: { id: params.id } });
   });
   return { data: { user: cleanUser(updated) } };

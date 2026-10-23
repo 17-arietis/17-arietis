@@ -25,7 +25,7 @@ test("gate rejects absent, forged and modified tokens", () => {
   const [expires, sig] = valid.split(".");
   assert.equal(validGate(`${Number(expires) + 1000}.${sig}`), false);
 });
-test("sessions use distinct high-entropy tokens and digests", () => {
+test("security tokens use distinct high-entropy values and digests", () => {
   const a = token(),
     b = token();
   assert.equal(a.length, 64);

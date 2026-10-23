@@ -17,6 +17,9 @@ delete process.env.VERCEL;
 process.env.RESEND_API_KEY = "";
 process.env.ADMIN_EMAIL = "";
 process.env.APP_ORIGIN = "";
+process.env.AUTH_SECRET = "test-only-auth-secret-with-at-least-32-characters";
+delete process.env.AUTH_URL;
+delete process.env.NEXTAUTH_URL;
 const bootstrap = createClient({ url: process.env.DATABASE_URL });
 const migrations = new URL("../prisma/migrations/", import.meta.url);
 for (const entry of (await readdir(migrations, { withFileTypes: true }))
@@ -28,30 +31,8 @@ for (const entry of (await readdir(migrations, { withFileTypes: true }))
 }
 bootstrap.close();
 const { routeRequest } = await import("./route-request.js");
+const { client } = await import("./auth-client.js");
 const base = "http://127.0.0.1:3000";
-function client() {
-  let jar = {};
-  return async (url, body, method = "POST", headers = {}) => {
-    const response = await routeRequest(
-      new Request(base + url, {
-        method: body === undefined ? "GET" : method,
-        headers: {
-          "Content-Type": "application/json",
-          Cookie: Object.entries(jar)
-            .map(([k, v]) => `${k}=${v}`)
-            .join("; "),
-          ...headers,
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      }),
-    );
-    for (const raw of response.headers.getSetCookie()) {
-      const [key, value] = raw.split(";")[0].split("=");
-      jar[key] = value;
-    }
-    return { status: response.status, data: await response.json() };
-  };
-}
 test("email registration, sessions and server-side role boundaries", async () => {
   const anonymous = client();
   assert.equal((await anonymous("/api/videos")).status, 401);
@@ -86,39 +67,40 @@ test("email registration, sessions and server-side role boundaries", async () =>
   const challenge = await anonymous("/api/auth/register", registration);
   assert.equal(challenge.status, 200);
   assert.match(challenge.data.developmentCode, /^\d{6}$/);
-  const verified = await anonymous("/api/auth/verify", {
+  const verified = await anonymous.signIn("verification", {
     challengeId: challenge.data.challengeId,
     code: challenge.data.developmentCode,
   });
   assert.equal(verified.status, 200);
   assert.equal(verified.data.user.role, "user");
+  assert.equal(anonymous.cookies().arietis_gate, "");
   assert.equal(
     (
-      await anonymous("/api/auth/verify", {
+      await anonymous.signIn("verification", {
         challengeId: challenge.data.challengeId,
         code: challenge.data.developmentCode,
       })
-    ).status,
-    400,
+    ).code,
+    "invalid_code",
   );
   assert.equal((await anonymous("/api/videos")).status, 200);
   assert.equal((await anonymous("/api/projects")).status, 403);
   assert.equal((await anonymous("/api/users")).status, 403);
   assert.equal((await anonymous("/api/videos", { title: "越权" })).status, 403);
-  await anonymous("/api/auth/logout", {});
+  await anonymous.signOut();
   assert.equal((await anonymous("/api/videos")).status, 401);
   assert.equal(
     (
-      await anonymous("/api/auth/login", {
+      await anonymous.signIn("credentials", {
         email: registration.email,
         password: "wrong",
       })
-    ).status,
-    401,
+    ).code,
+    "invalid_credentials",
   );
-  assert.equal((await anonymous("/api/auth/login", registration)).status, 200);
+  assert.equal((await anonymous.signIn("credentials", registration)).status, 200);
   const member = client();
-  await member("/api/auth/demo", { role: "member" });
+  await member.signIn("demo", { role: "member" });
   assert.equal((await member("/api/projects")).status, 200);
   assert.equal((await member("/api/users")).status, 403);
   assert.equal(
@@ -142,7 +124,7 @@ test("email registration, sessions and server-side role boundaries", async () =>
     200,
   );
   const admin = client();
-  await admin("/api/auth/demo", { role: "admin" });
+  await admin.signIn("demo", { role: "admin" });
   assert.equal((await admin("/api/users")).status, 200);
   assert.equal(
     (await admin("/api/users/demo-admin", { role: "user" }, "PATCH")).status,
@@ -215,7 +197,7 @@ test("email registration, sessions and server-side role boundaries", async () =>
     "PATCH",
   );
   assert.equal((await anonymous("/api/videos")).status, 401);
-  assert.equal((await anonymous("/api/auth/login", registration)).status, 403);
+  assert.equal((await anonymous.signIn("credentials", registration)).code, "account_disabled");
 });
 test("Resend SDK uses server configuration and cleans up rejected verification emails", async (t) => {
   const { getPrisma } = await import("../server/db.js");
@@ -264,7 +246,7 @@ test("Resend SDK uses server configuration and cleans up rejected verification e
   assert.ok(lastEmail.html.includes(code));
   assert.equal(
     (
-      await visitor("/api/auth/verify", {
+      await visitor.signIn("verification", {
         challengeId: challenge.data.challengeId,
         code,
       })
@@ -312,8 +294,8 @@ test("flattened video columns and reduced series metadata round-trip with privat
     user = client(),
     admin = client();
   assert.equal((await visitor("/api/series")).status, 401);
-  await user("/api/auth/demo", { role: "user" });
-  await admin("/api/auth/demo", { role: "admin" });
+  await user.signIn("demo", { role: "user" });
+  await admin.signIn("demo", { role: "admin" });
   assert.equal((await user("/api/series", { name: "越权" })).status, 403);
   const metadata = {
     name: "每周广播",
@@ -440,16 +422,16 @@ test("flattened video columns and reduced series metadata round-trip with privat
   assert.equal(standalone.hasLocalSource, false);
   assert.equal(standalone.externalUrl, video.externalUrl);
   assert.equal(standalone.poster, "");
-  await user("/api/auth/logout", {});
-  await admin("/api/auth/logout", {});
+  await user.signOut();
+  await admin.signOut();
 });
 
 test("projects use authenticated creators and derive progress from tasks instead of writable JSON", async () => {
   const { getPrisma } = await import("../server/db.js");
   const member = client(),
     user = client();
-  const signed = await member("/api/auth/demo", { role: "member" });
-  await user("/api/auth/demo", { role: "user" });
+  const signed = await member.signIn("demo", { role: "member" });
+  await user.signIn("demo", { role: "user" });
   // Earlier role-boundary tests revoke the demo member; use a fresh registered member fixture.
   const db = getPrisma();
   if (signed.data.user.role !== "member") {
@@ -515,8 +497,8 @@ test("projects use authenticated creators and derive progress from tasks instead
       .status,
     400,
   );
-  await member("/api/auth/logout", {});
-  await user("/api/auth/logout", {});
+  await member.signOut();
+  await user.signOut();
 });
 
 test("verification attempt limit rejects the correct code after five failures", async () => {
@@ -533,25 +515,25 @@ test("verification attempt limit rejects the correct code after five failures", 
   for (let i = 0; i < 5; i++)
     assert.equal(
       (
-        await visitor("/api/auth/verify", {
+        await visitor.signIn("verification", {
           challengeId: response.data.challengeId,
           code: wrong,
         })
-      ).status,
-      400,
+      ).code,
+      "invalid_code",
     );
   assert.equal(
     (
-      await visitor("/api/auth/verify", {
+      await visitor.signIn("verification", {
         challengeId: response.data.challengeId,
         code: response.data.developmentCode,
       })
-    ).status,
-    400,
+    ).code,
+    "invalid_code",
   );
   assert.equal((await visitor("/api/auth/me")).data.user, null);
 });
-test("parallel verification consumes one challenge and creates exactly one account and session", async () => {
+test("parallel verification consumes one challenge and issues only one successful JWT login", async () => {
   const visitor = client();
   await visitor("/api/gate/unlock", { starId: "17-ari" });
   const email = "parallel@example.com";
@@ -566,17 +548,16 @@ test("parallel verification consumes one challenge and creates exactly one accou
     code: challenge.data.developmentCode,
   };
   const results = await Promise.all([
-    visitor("/api/auth/verify", body),
-    visitor("/api/auth/verify", body),
+    visitor.signIn("verification", body),
+    visitor.signIn("verification", body),
   ]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
+  assert.equal(results.filter((r) => !r.error).length, 1);
+  assert.equal(results.filter((r) => r.code === "invalid_code").length, 1);
   const { getPrisma } = await import("../server/db.js");
   const user = await getPrisma().user.findUnique({ where: { email } });
   assert.ok(user);
-  assert.equal(
-    await getPrisma().session.count({ where: { userId: user.id } }),
-    1,
-  );
+  assert.equal(user.authVersion, 0);
+  assert.equal((await visitor("/api/auth/session")).data.user.id, user.id);
   assert.equal(
     await getPrisma().challenge.count({ where: { id: body.challengeId } }),
     0,

@@ -144,9 +144,11 @@ async function main() {
     const revoked = data.password !== undefined ||
       (data.email !== undefined && data.email !== existing.email) ||
       (data.role !== undefined && data.role !== existing.role);
-    const user = await tx.user.update({ where: { id: existing.id }, data });
+    const user = await tx.user.update({
+      where: { id: existing.id },
+      data: { ...data, ...(revoked ? { authVersion: { increment: 1 } } : {}) },
+    });
     if (revoked) {
-      await tx.session.deleteMany({ where: { userId: user.id } });
       await tx.challenge.deleteMany({ where: { email: { in: [email, user.email] } } });
     }
     return { user, revoked };
