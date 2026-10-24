@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "../lib/session.js";
+import { getCurrentUser } from "@/server/auth/auth.js";
 import GateClient from "../components/auth/GateClient.jsx";
-import { production } from "../../server/db.js";
+import { production } from "@/server/config.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

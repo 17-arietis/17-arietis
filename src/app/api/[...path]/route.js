@@ -1,4 +1,4 @@
-import { jsonResponse } from "../../../../server/http.js";
+import { jsonResponse } from "../../../server/http.js";
 const missing = () => jsonResponse({ error: "接口不存在" }, 404);
 export const GET = missing;
 export const POST = missing;

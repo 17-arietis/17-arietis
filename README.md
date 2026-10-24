@@ -111,13 +111,17 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `src/app/station/*/page.jsx`：观测站、影像档案、制作工坊和成员管理的独立服务端页面，每次请求检查角色并读取初始数据。
 - `src/app/api/**/route.js`：原生 Next Route Handlers，提供 `/api/auth/*`、`/api/series`、`/api/videos`、`/api/projects`、`/api/users` 接口。
 - `src/components`：React 客户端界面。Three.js 星空仅在需要时动态加载，动画和标签投影不逐帧触发 React 渲染。
-- `src/lib/session.js` / `station.js`：服务端会话、页面权限和初始数据读取。请求内去重，不跨用户缓存。
-- `server/auth-session.js`：Auth.js 配置、JWT 与 authVersion 验证；`server/credentials.js`：密码登录、验证码注册验证和开发演示凭据。
-- `server/auth.js` / `http.js` / `handlers.js` / `resources.js`：共享角色检查、请求校验与业务服务；API 和页面共用身份与角色规则。
-- `server/db.js` / `database-config.js`：Prisma 单例与 libSQL 地址配置；开发热更新复用客户端。
+- `src/server/auth/auth.js`：统一 Auth.js 配置、JWT/authVersion 校验和页面会话读取；登录 Cookie、CSRF 与续期由 Auth.js 管理。
+- `src/server/auth/credentials.js`：密码登录、发起注册和验证码消费；`demo.js` 合并演示登录与示例数据；`gate.js` 管理独立的星空入口凭证；`rate-limit.js` 提供数据库限流。
+- `src/server/dto/series.js` / `videos.js` / `projects.js` / `users.js`：按业务合并数据库查询、创建、更新、输入校验和 DTO 输出。所有受限业务入口在函数内部检查角色，结果按字段白名单序列化；API 与 Server Actions 直接调用同一业务函数。
+- `src/server/http.js`：请求格式、来源检查、HTTP 响应和自有入口 Cookie；不手工解析 JWT，不配置业务角色。业务函数返回数据，路由负责 HTTP 状态码，Actions 负责表单反馈与页面刷新。
+- `src/server/db/client.js` / `db/config.js`：Prisma 单例与数据库地址解析，供网站、CLI 和迁移工具共用；`config.js` 保存应用运行配置，`security.js` 提供 `sha256Hex`、`generateRandomSecret`、`hashPassword` 和 `verifyPassword`。
+- `src/server/station.js`：首页摘要；`mail.js` / `storage.js`：外部邮件和对象存储；`validation.js`：通用服务端输入校验。
+- `src/lib/`：环境无关的纯函数与共享定义，包括 `catalogue.js`、`roles.js`（角色定义、比较与权限断言）、`workflow.js` 和 `errors.js`，不能依赖服务端模块或读取环境变量。
 - `prisma/schema.prisma` / `prisma/migrations`：数据模型与版本化迁移；`scripts/migrate-db.mjs` 应用迁移。
-- `server/security.js`：密码和令牌处理，开发热更新复用签名密钥。
 - `src/astro`、`public/data`：复用的真实星表、连线定义和轨道算法。
+
+业务模块不导入页面、HTTP Handler 或 Server Action；页面和路由不直接访问 Prisma。前端只能引用 `src/lib` 或通过 Server Action 边界调用服务端，`tests/module-boundaries.test.js` 检查这些边界。前端使用 `@/` 别名，直接由 Node 执行的服务端、路由、脚本与测试使用带扩展名的相对导入。核心模块保留 Node 可执行性，不依赖单独的会话管理封装。
 
 用户页面与 API 使用动态请求处理；API 明确返回 `Cache-Control: no-store`。站内导航关闭预取，避免提前读取受限页面数据。视频流仍由浏览器直接从 S3 读取。
 

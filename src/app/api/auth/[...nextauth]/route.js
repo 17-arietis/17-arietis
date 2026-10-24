@@ -1,5 +1,6 @@
-import { handlers } from "../../../../../server/auth-session.js";
-import { cookie } from "../../../../../server/auth.js";
+import { handlers } from "../../../../server/auth/auth.js";
+import { cookie } from "../../../../server/http.js";
+import { gateCookieName } from "../../../../server/auth/gate.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export async function POST(request) {
     const destination = response.headers.get("location") ||
       (await response.clone().json().catch(() => null))?.url;
     if (destination && !new URL(destination, request.url).searchParams.has("error"))
-      response.headers.append("Set-Cookie", cookie("arietis_gate", "", 0));
+      response.headers.append("Set-Cookie", cookie(gateCookieName, "", 0));
   }
   return response;
 }

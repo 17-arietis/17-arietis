@@ -1,7 +1,13 @@
-import { endpoint } from "../../../../server/http.js";
-import { projects, createProject } from "../../../../server/handlers.js";
+import { endpoint } from "../../../server/http.js";
+import { listProjects, createProject } from "../../../server/dto/projects.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const GET = endpoint(projects, "member");
-export const POST = endpoint(createProject, "member");
+
+export const GET = endpoint(async ({ user }) => ({
+  data: { projects: await listProjects(user) },
+}));
+export const POST = endpoint(async ({ user, body }) => ({
+  status: 201,
+  data: { project: await createProject(user, body) },
+}));

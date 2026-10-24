@@ -1,12 +1,15 @@
+import { cache } from "react";
+import { redirect } from "next/navigation";
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { getPrisma, production } from "./db.js";
-import { cleanUser, hasRole } from "./auth.js";
-import { authSecret } from "./security.js";
+import { getPrisma } from "../db/client.js";
+import { production, authSecret, clientAddress } from "../config.js";
+import { cleanUser } from "../dto/users.js";
+import { hasRole } from "../../lib/roles.js";
+import { authenticateDemo } from "./demo.js";
 import {
   authenticatePassword,
   verifyRegistration,
-  authenticateDemo,
 } from "./credentials.js";
 
 // Codes, never exception messages or credentials, may be sent to the browser.
@@ -19,20 +22,19 @@ class SignInError extends CredentialsSignin {
 
 function authorize(operation, fallback) {
   return async (credentials, request) => {
-    const address = production
-      ? request.headers.get("x-vercel-forwarded-for") || "unknown"
-      : "local";
+    const address = clientAddress(request);
     try {
       return await operation(credentials, address);
     } catch (error) {
       if (!error.status || error.status >= 500) throw error;
-      const code = error.status === 429
-        ? "rate_limited"
-        : error.status === 403
-          ? "account_disabled"
-          : error.status === 409
-            ? "email_registered"
-            : fallback;
+      const code =
+        error.status === 429
+          ? "rate_limited"
+          : error.status === 403
+            ? "account_disabled"
+            : error.status === 409
+              ? "email_registered"
+              : fallback;
       throw new SignInError(code);
     }
   };
@@ -55,11 +57,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
       credentials: { challengeId: {}, code: {} },
       authorize: authorize(verifyRegistration, "invalid_code"),
     }),
-    ...(!production ? [Credentials({
-      id: "demo",
-      credentials: { role: {} },
-      authorize: authorize(authenticateDemo, "invalid_credentials"),
-    })] : []),
+    ...(!production
+      ? [
+          Credentials({
+            id: "demo",
+            credentials: { role: {} },
+            authorize: authorize(authenticateDemo, "invalid_credentials"),
+          }),
+        ]
+      : []),
   ],
   callbacks: {
     async jwt({ token, user }) {
@@ -84,3 +90,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
     },
   },
 }));
+
+// React.cache deduplicates within one render request, never between users.
+export const getCurrentUser = cache(async () => {
+  return (await auth())?.user || null;
+});
+export async function requirePageRole(minimum = "user") {
+  const user = await getCurrentUser();
+  if (!user || user.role === "guest") redirect("/?login=1");
+  if (!hasRole(user, minimum)) redirect("/station");
+  return user;
+}

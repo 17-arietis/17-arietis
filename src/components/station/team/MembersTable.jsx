@@ -2,13 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { Alert, App, Select, Table } from "antd";
+import { roleOptions as roles } from "@/lib/roles.js";
 
-const roles = [
-  { value: "guest", label: "游客 / 无权限" },
-  { value: "user", label: "普通用户" },
-  { value: "member", label: "字幕组成员" },
-  { value: "admin", label: "管理员" },
-];
 const joinedLabel = (value) =>
   value && !Number.isNaN(new Date(value).getTime())
     ? new Intl.DateTimeFormat("zh-CN", {

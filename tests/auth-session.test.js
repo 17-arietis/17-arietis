@@ -26,8 +26,8 @@ for (const name of (await readdir(migrations)).filter((name) => /^\d/.test(name)
   await bootstrap.executeMultiple(await readFile(new URL(name + "/migration.sql", migrations), "utf8"));
 }
 bootstrap.close();
-const { getPrisma, closeDatabase } = await import("../server/db.js");
-const { passwordHash } = await import("../server/security.js");
+const { getPrisma, closeDatabase } = await import("../src/server/db/client.js");
+const { hashPassword } = await import("../src/server/security.js");
 const { client } = await import("./auth-client.js");
 const { routeRequest } = await import("./route-request.js");
 const db = getPrisma();
@@ -35,7 +35,7 @@ const password = "ExistingScryptPassword123";
 async function account(id) {
   return db.user.create({ data: {
     id, email: id + "@example.invalid", name: id, role: "user",
-    password: await passwordHash(password), createdAt: BigInt(Date.now()),
+    password: await hashPassword(password), createdAt: BigInt(Date.now()),
   } });
 }
 
@@ -130,13 +130,13 @@ test("production excludes the demo provider and rejects demo credentials", async
   const script = `
     import assert from "node:assert/strict";
     import { NextRequest } from "next/server.js";
-    const { handlers } = await import("./server/auth-session.js");
+    const { handlers } = await import("./src/server/auth/auth.js");
     const response = await handlers.GET(new NextRequest("https://station.example/api/auth/providers"));
     const providers = await response.json();
     assert.equal(response.status, 200);
     assert.ok(providers.credentials && providers.verification);
     assert.equal(providers.demo, undefined);
-    const { authenticateDemo } = await import("./server/credentials.js");
+    const { authenticateDemo } = await import("./src/server/auth/demo.js");
     await assert.rejects(authenticateDemo({ role: "admin" }), { status: 404 });
     console.log("production auth verified");
   `;

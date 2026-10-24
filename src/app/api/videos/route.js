@@ -1,7 +1,13 @@
-import { endpoint } from "../../../../server/http.js";
-import { videos, createVideo } from "../../../../server/handlers.js";
+import { endpoint } from "../../../server/http.js";
+import { listVideos, createVideo } from "../../../server/dto/videos.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const GET = endpoint(videos, "user");
-export const POST = endpoint(createVideo, "admin");
+
+export const GET = endpoint(async ({ user }) => ({
+  data: { videos: await listVideos(user) },
+}));
+export const POST = endpoint(async ({ user, body }) => ({
+  status: 201,
+  data: { video: await createVideo(user, body) },
+}));

@@ -7,12 +7,7 @@ import zhCN from "antd/locale/zh_CN";
 import "../station-library.css";
 import "../portal.css";
 
-const roleNames = {
-  guest: "游客 / 无权限",
-  user: "普通用户",
-  member: "字幕组成员",
-  admin: "管理员",
-};
+import { roleNames } from "@/lib/roles.js";
 const theme = {
   token: {
     colorPrimary: "#39755d",

@@ -1,6 +1,9 @@
-import { endpoint } from "../../../../../server/http.js";
-import { updateProject } from "../../../../../server/handlers.js";
+import { endpoint } from "../../../../server/http.js";
+import { updateProject } from "../../../../server/dto/projects.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const PATCH = endpoint(updateProject, "member");
+
+export const PATCH = endpoint(async ({ user, params, body }) => ({
+  data: { project: await updateProject(user, params.id, body) },
+}));

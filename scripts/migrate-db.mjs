@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { databaseConfig } from "../server/database-config.js";
+import { databaseConfig } from "../src/server/db/config.js";
 
 async function main() {
   const { filename, ...config } = databaseConfig();

@@ -1,6 +1,7 @@
-import { auth } from "./auth-session.js";
-import { production } from "./db.js";
-import { fail, parseCookies, requireRole } from "./auth.js";
+import { NextResponse } from "next/server";
+import { auth } from "./auth/auth.js";
+import { production, clientAddress } from "./config.js";
+import { fail, publicError } from "../lib/errors.js";
 
 const MAX_BODY = 100 * 1024;
 async function readJson(request) {
@@ -65,19 +66,26 @@ export function jsonResponse(data, status = 200, cookies = []) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 function errorResponse(error) {
-  const status = error.status || 500;
+  const { status, message } = publicError(error);
   if (status >= 500) console.error(error.message);
-  return jsonResponse(
-    {
-      error:
-        status >= 500 && status !== 503
-          ? "服务暂时不可用，请稍后重试"
-          : error.message,
-    },
-    status,
-  );
+  return jsonResponse({ error: message }, status);
 }
-export function endpoint(handler, minimum) {
+
+// Only application-owned cookies (the registration gate) use this helper.
+// Auth.js reads, writes and renews its own session and CSRF cookies.
+export function cookie(name, value, maxAge) {
+  const response = new NextResponse();
+  response.cookies.set(name, value, {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: production,
+    maxAge,
+  });
+  return response.headers.get("set-cookie");
+}
+
+export function endpoint(handler) {
   const authenticated = auth(async (request, context = {}) => {
     try {
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method))
@@ -85,19 +93,13 @@ export function endpoint(handler, minimum) {
       const body = ["GET", "HEAD", "OPTIONS"].includes(request.method)
         ? {}
         : await readJson(request);
-      const cookies = parseCookies(request.headers.get("cookie") || "");
       const user = request.auth?.user || null;
-      if (minimum) requireRole(user, minimum);
       const params = (await context.params) || {};
-      // Vercel overwrites this header; untrusted forwarding headers are ignored locally.
-      const address = production
-        ? request.headers.get("x-vercel-forwarded-for") || "unknown"
-        : "local";
+      const address = clientAddress(request);
       const result = await handler({
         request,
         body,
         user,
-        cookies,
         params,
         address,
       });

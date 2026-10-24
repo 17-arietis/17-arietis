@@ -2,13 +2,8 @@
 
 import ProjectEditor from "./ProjectEditor.jsx";
 
-const stages = ["翻译", "时轴", "校对", "压制"];
-const statusNames = {
-  in_progress: "进行中",
-  paused: "已暂停",
-  cancelled: "已取消",
-  completed: "已完成",
-};
+import { pipeline } from "@/lib/workflow.js";
+import { projectStatusNames as statusNames } from "@/lib/workflow.js";
 const percent = (value) => Math.max(0, Math.min(100, Number(value) || 0));
 
 export default function StationProjects({ projects, onSave }) {
@@ -52,9 +47,9 @@ export default function StationProjects({ projects, onSave }) {
                 {project.description || "每一小段努力，都会成为完整的故事。"}
               </p>
               <div className="station-mini-pipeline">
-                {stages.map((name, index) => {
+                {pipeline.map(([key, name], index) => {
                   const stage = project.stages?.find(
-                    (item) => item.name === name,
+                    (item) => item.stage === key,
                   );
                   return (
                     <span
@@ -66,7 +61,7 @@ export default function StationProjects({ projects, onSave }) {
                       {stage && percent(stage.progress) >= 100 ? "✓ " : ""}
                       {name}
                       {stage ? ` ${percent(stage.progress)}%` : ""}
-                      {index < 3 ? " →" : ""}
+                      {index < pipeline.length - 1 ? " →" : ""}
                     </span>
                   );
                 })}

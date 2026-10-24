@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
-import { passwordMatches } from "../server/security.js";
+import { verifyPassword } from "../src/server/security.js";
 
 const execute = promisify(execFile);
 const script = fileURLToPath(new URL("../scripts/manage-user.mjs", import.meta.url));
@@ -49,7 +49,7 @@ test("local user CLI creates accounts, preserves omitted fields and revokes cred
     const original = await account();
     assert.equal(original.role, "user");
     assert.equal(original.name, "初始昵称");
-    assert.ok(await passwordMatches(password, original.password));
+    assert.ok(await verifyPassword(password, original.password));
     assert.ok(!created.stdout.includes(original.password));
 
     const renamed = await run("edit", "--email", original.email, "--name", "更新昵称");
@@ -111,8 +111,8 @@ test("local user CLI creates accounts, preserves omitted fields and revokes cred
     const reset = await run("password", "--email", updated.email, "--password", " NewPassword123 ");
     assert.equal(reset.code, 0, reset.stderr);
     const final = await account(updated.email);
-    assert.ok(await passwordMatches("NewPassword123", final.password));
-    assert.equal(await passwordMatches(password, final.password), false);
+    assert.ok(await verifyPassword("NewPassword123", final.password));
+    assert.equal(await verifyPassword(password, final.password), false);
     assert.equal(final.role, "member");
     assert.equal(final.name, updated.name);
     assert.equal(final.auth_version, 2);
@@ -121,7 +121,7 @@ test("local user CLI creates accounts, preserves omitted fields and revokes cred
     // npm.ps1 can strip --email, leaving `password email` as the actual argv.
     const positionalReset = await run("password", updated.email, "--password", "PositionalPassword123");
     assert.equal(positionalReset.code, 0, positionalReset.stderr);
-    assert.ok(await passwordMatches("PositionalPassword123", (await account(updated.email)).password));
+    assert.ok(await verifyPassword("PositionalPassword123", (await account(updated.email)).password));
     assert.equal((await account(updated.email)).auth_version, 3);
     assert.ok(!positionalReset.stdout.includes("PositionalPassword123"));
     assert.ok(!positionalReset.stdout.includes("[ 'password'"));

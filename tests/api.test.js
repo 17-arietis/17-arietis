@@ -200,7 +200,7 @@ test("email registration, sessions and server-side role boundaries", async () =>
   assert.equal((await anonymous.signIn("credentials", registration)).code, "account_disabled");
 });
 test("Resend SDK uses server configuration and cleans up rejected verification emails", async (t) => {
-  const { getPrisma } = await import("../server/db.js");
+  const { getPrisma } = await import("../src/server/db/client.js");
   const previousKey = process.env.RESEND_API_KEY,
     previousFrom = process.env.MAIL_FROM;
   process.env.RESEND_API_KEY = "re_test_key";
@@ -289,7 +289,7 @@ test("Resend SDK uses server configuration and cleans up rejected verification e
 });
 
 test("flattened video columns and reduced series metadata round-trip with private paths protected", async () => {
-  const { getPrisma } = await import("../server/db.js");
+  const { getPrisma } = await import("../src/server/db/client.js");
   const visitor = client(),
     user = client(),
     admin = client();
@@ -427,7 +427,7 @@ test("flattened video columns and reduced series metadata round-trip with privat
 });
 
 test("projects use authenticated creators and derive progress from tasks instead of writable JSON", async () => {
-  const { getPrisma } = await import("../server/db.js");
+  const { getPrisma } = await import("../src/server/db/client.js");
   const member = client(),
     user = client();
   const signed = await member.signIn("demo", { role: "member" });
@@ -553,7 +553,7 @@ test("parallel verification consumes one challenge and issues only one successfu
   ]);
   assert.equal(results.filter((r) => !r.error).length, 1);
   assert.equal(results.filter((r) => r.code === "invalid_code").length, 1);
-  const { getPrisma } = await import("../server/db.js");
+  const { getPrisma } = await import("../src/server/db/client.js");
   const user = await getPrisma().user.findUnique({ where: { email } });
   assert.ok(user);
   assert.equal(user.authVersion, 0);
@@ -565,9 +565,9 @@ test("parallel verification consumes one challenge and issues only one successfu
 });
 
 test("Prisma transactions preserve concurrent rate-limit increments and reset expired windows", async () => {
-  const { limit } = await import("../server/auth.js");
-  const { getPrisma } = await import("../server/db.js");
-  const { hash } = await import("../server/security.js");
+  const { limit } = await import("../src/server/auth/rate-limit.js");
+  const { getPrisma } = await import("../src/server/db/client.js");
+  const { sha256Hex } = await import("../src/server/security.js");
   const key = "parallel-rate-limit";
   const results = await Promise.allSettled(
     Array.from({ length: 5 }, () => limit(key, 3, 60000)),
@@ -577,16 +577,16 @@ test("Prisma transactions preserve concurrent rate-limit increments and reset ex
   assert.equal(rejected.length, 2);
   rejected.forEach((r) => assert.equal(r.reason.status, 429));
   assert.equal(
-    (await getPrisma().rateLimit.findUnique({ where: { id: hash(key) } })).hits,
+    (await getPrisma().rateLimit.findUnique({ where: { id: sha256Hex(key) } })).hits,
     5,
   );
   await getPrisma().rateLimit.update({
-    where: { id: hash(key) },
+    where: { id: sha256Hex(key) },
     data: { expires: BigInt(Date.now() - 1) },
   });
   await limit(key, 3, 60000);
   assert.equal(
-    (await getPrisma().rateLimit.findUnique({ where: { id: hash(key) } })).hits,
+    (await getPrisma().rateLimit.findUnique({ where: { id: sha256Hex(key) } })).hits,
     1,
   );
 });
@@ -620,7 +620,7 @@ test("native route handlers reject malformed, oversized and cross-origin mutatio
   });
   assert.equal(accepted.status, 200);
   assert.equal(accepted.headers.get("Cache-Control"), "no-store");
-  assert.match(accepted.headers.getSetCookie()[0], /HttpOnly.*SameSite=Lax/);
+  assert.match(accepted.headers.getSetCookie()[0], /HttpOnly.*SameSite=Lax/i);
   const normalized = await routeRequest(
     new Request("http://localhost:3000/api/gate/unlock", {
       method: "POST",
@@ -647,7 +647,7 @@ test("native route handlers reject malformed, oversized and cross-origin mutatio
   );
 });
 test.after(async () => {
-  const { closeDatabase } = await import("../server/db.js");
+  const { closeDatabase } = await import("../src/server/db/client.js");
   await closeDatabase();
   await rm(directory, {
     recursive: true,

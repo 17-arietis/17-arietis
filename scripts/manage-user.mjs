@@ -4,10 +4,12 @@ import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { clearLine, cursorTo, moveCursor } from "node:readline";
 import { Writable } from "node:stream";
-import { getPrisma, closeDatabase } from "../server/db.js";
-import { cleanUser, fail, roles } from "../server/auth.js";
-import { emailField, field } from "../server/resources.js";
-import { passwordHash } from "../server/security.js";
+import { getPrisma, closeDatabase } from "../src/server/db/client.js";
+import { cleanUser } from "../src/server/dto/users.js";
+import { fail } from "../src/lib/errors.js";
+import { roles } from "../src/lib/roles.js";
+import { emailField, field } from "../src/server/validation.js";
+import { hashPassword } from "../src/server/security.js";
 
 const help = `本地用户管理（读取根目录 .env 和当前环境变量中的 DATABASE_URL）
 
@@ -124,7 +126,7 @@ async function main() {
   if (action !== "edit" || values.password !== undefined) {
     const password = field({ password: values.password ?? (await promptPassword()) }, "password", 128);
     if (password.length < 10) throw fail(400, "密码至少需要 10 个字符");
-    data.password = await passwordHash(password);
+    data.password = await hashPassword(password);
   }
   if (!Object.keys(data).length)
     throw fail(400, "请指定要修改的 --name、--new-email、--role 或 --password");

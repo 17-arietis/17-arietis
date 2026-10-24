@@ -3,12 +3,7 @@
 import { useState, useTransition } from "react";
 import { App, Button, Form, Input, Modal, Select } from "antd";
 
-const statusNames = {
-  in_progress: "进行中",
-  paused: "已暂停",
-  completed: "已完成",
-  cancelled: "已取消",
-};
+import { projectStatusNames as statusNames } from "@/lib/workflow.js";
 
 export default function ProjectEditor({ project = null, onSave }) {
   const [open, setOpen] = useState(false);

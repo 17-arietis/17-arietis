@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 
-test("station mutations enforce roles, validate writes and revoke sessions after role changes", async () => {
+test("domain services enforce roles without HTTP, validate writes and revoke JWTs after role changes", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "arietis-station-"));
   process.env.DATABASE_URL = pathToFileURL(
     path.join(directory, "test.sqlite"),
@@ -31,106 +31,97 @@ test("station mutations enforce roles, validate writes and revoke sessions after
       );
     }
     bootstrap.close();
-    const database = await import("../server/db.js");
+    const database = await import("../src/server/db/client.js");
     closeDatabase = database.closeDatabase;
     const db = database.getPrisma();
-    const { executeStationMutation: mutate } =
-      await import("../server/station-mutations.js");
-    const [admin, member, user] = await Promise.all(
-      ["admin", "member", "user"].map((role) =>
+    const { createSeries, updateSeries, listSeries } = await import("../src/server/dto/series.js");
+    const { createVideo, updateVideo, listVideos, playVideo } = await import("../src/server/dto/videos.js");
+    const { createProject, updateProject, listProjects, projectPreview } = await import("../src/server/dto/projects.js");
+    const { updateUser, listUsers } = await import("../src/server/dto/users.js");
+    const [admin, member, user, guest] = await Promise.all(
+      ["admin", "member", "user", "guest"].map((role) =>
         db.user.create({
           data: {
-            id: role,
-            name: role,
-            email: role + "@example.invalid",
-            role,
-            password: "unused-in-service-test",
-            createdAt: BigInt(Date.now()),
+            id: role, name: role, email: role + "@example.invalid",
+            role, password: "unused-in-service-test", createdAt: BigInt(Date.now()),
           },
         }),
       ),
     );
-    for (const operation of ["series", "video", "project", "role"]) {
-      assert.ok((await mutate(null, operation, {})).error);
-      assert.ok((await mutate(user, operation, { role: "admin" })).error);
+
+    // These calls bypass HTTP and Actions: every business entry must authorize itself.
+    const mutations = [
+      { run: (actor) => createSeries(actor, {}), minimum: "admin" },
+      { run: (actor) => updateSeries(actor, "missing", {}), minimum: "admin" },
+      { run: (actor) => createVideo(actor, {}), minimum: "admin" },
+      { run: (actor) => updateVideo(actor, "missing", {}), minimum: "admin" },
+      { run: (actor) => createProject(actor, {}), minimum: "member" },
+      { run: (actor) => updateProject(actor, 1, {}), minimum: "member" },
+      { run: (actor) => updateUser(actor, user.id, { role: "admin" }), minimum: "admin" },
+    ];
+    for (const { run, minimum } of mutations) {
+      await assert.rejects(run(null), { status: 401 });
+      for (const denied of [guest, user, ...(minimum === "admin" ? [member] : [])])
+        await assert.rejects(run(denied), { status: 403 });
     }
-    for (const operation of ["series", "video", "role"]) {
-      assert.ok((await mutate(member, operation, {})).error);
+    for (const run of [listSeries, listVideos, listProjects, listUsers]) {
+      await assert.rejects(run(null), { status: 401 });
+      await assert.rejects(run(guest), { status: 403 });
     }
-    assert.deepEqual(
-      await mutate(member, "project", {
-        title: "制作项目",
-        description: "说明",
-        status: "in_progress",
-      }),
-      { ok: true },
-    );
-    const project = await db.project.findFirst({
-      where: { createdBy: member.id },
+    await assert.rejects(listProjects(user), { status: 403 });
+    await assert.rejects(listUsers(member), { status: 403 });
+    await assert.rejects(playVideo(null, "missing"), { status: 401 });
+    await assert.rejects(playVideo(guest, "missing"), { status: 403 });
+    assert.deepEqual(await projectPreview(user), []);
+
+    for (const run of [createSeries, createVideo, createProject]) {
+      for (const input of [null, [], "not an object"])
+        await assert.rejects(run(admin, input), { status: 400 });
+    }
+    await assert.rejects(updateSeries(admin, null, {}), { status: 400 });
+    await assert.rejects(updateVideo(admin, "", {}), { status: 400 });
+    await assert.rejects(updateProject(member, "not-an-id", {}), { status: 400 });
+    await assert.rejects(updateUser(admin, null, { role: "member" }), { status: 400 });
+
+    const project = await createProject(member, {
+      title: "制作项目", description: "说明", status: "in_progress",
+      createdBy: admin.id,
     });
-    assert.equal(project.title, "制作项目");
-    assert.ok(
-      (await mutate(member, "project", { id: project.id, progress: 100 }))
-        .error,
-    );
-    assert.deepEqual(
-      await mutate(member, "project", {
-        id: project.id,
-        title: "修改后的项目",
-        status: "paused",
-      }),
-      { ok: true },
-    );
-    assert.equal(
-      (await db.project.findUnique({ where: { id: project.id } })).status,
-      "paused",
-    );
-    assert.ok(
-      (
-        await mutate(admin, "series", {
-          name: "错误封面",
-          poster: "javascript:alert(1)",
-        })
-      ).error,
-    );
-    assert.deepEqual(
-      await mutate(admin, "series", { name: "新系列", tags: ["访谈"] }),
-      { ok: true },
-    );
-    const series = await db.series.findFirst({ where: { name: "新系列" } });
-    assert.ok(
-      (await mutate(admin, "video", { title: "错误系列", seriesId: "missing" }))
-        .error,
-    );
-    assert.deepEqual(
-      await mutate(admin, "video", {
-        title: "第一期",
-        seriesId: series.id,
-        objectKey: "videos/test.mp4",
-        tags: [],
-      }),
-      { ok: true },
-    );
-    assert.equal(
-      (await db.video.findFirst({ where: { title: "第一期" } })).seriesId,
-      series.id,
-    );
-    assert.ok(
-      (await mutate(admin, "role", { id: admin.id, role: "user" })).error,
-    );
-    assert.ok(
-      (await mutate(admin, "role", { id: user.id, role: "unknown" })).error,
-    );
+    assert.equal(project.createdBy, member.id);
+    await assert.rejects(updateProject(member, project.id, { progress: 100 }), { status: 400 });
+    const updated = await updateProject(member, project.id, {
+      title: "修改后的项目", status: "paused",
+    });
+    assert.equal(updated.title, "修改后的项目");
+    assert.equal(updated.description, "说明");
+    assert.equal(updated.status, "paused");
+
+    await assert.rejects(createSeries(admin, {
+      name: "错误封面", poster: "javascript:alert(1)",
+    }), { status: 400 });
+    const series = await createSeries(admin, { name: "新系列", tags: ["访谈"] });
+    assert.equal(series.name, "新系列");
+    assert.deepEqual(series.tags, ["访谈"]);
+    assert.equal((await updateSeries(admin, series.id, { description: "简介" })).name, "新系列");
+    await assert.rejects(createVideo(admin, {
+      title: "错误系列", seriesId: "missing",
+    }), { status: 400 });
+    const video = await createVideo(admin, {
+      title: "第一期", seriesId: series.id, objectKey: "videos/test.mp4", tags: [],
+    });
+    assert.equal(video.seriesId, series.id);
+    assert.equal((await updateVideo(admin, video.id, { title: "新标题" })).objectKey, "videos/test.mp4");
+    const publicVideo = (await listVideos(user)).find((item) => item.id === video.id);
+    assert.equal(Object.hasOwn(publicVideo, "objectKey"), false);
+    assert.equal(publicVideo.hasLocalSource, true);
+
+    await assert.rejects(updateUser(admin, admin.id, { role: "user" }), { status: 400 });
+    await assert.rejects(updateUser(admin, user.id, { role: "unknown" }), { status: 400 });
     assert.equal(user.authVersion, 0);
-    assert.deepEqual(
-      await mutate(admin, "role", { id: user.id, role: "member" }),
-      { ok: true },
-    );
+    const changed = await updateUser(admin, user.id, { role: "member" });
+    assert.equal(changed.role, "member");
+    assert.equal(Object.hasOwn(changed, "authVersion"), false);
     assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 1);
-    assert.equal(
-      (await db.user.findUnique({ where: { id: user.id } })).role,
-      "member",
-    );
   } finally {
     bootstrap.close();
     await closeDatabase?.();

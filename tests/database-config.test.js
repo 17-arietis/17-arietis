@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { databaseConfig, projectRoot } from "../server/database-config.js";
+import { databaseConfig, projectRoot } from "../src/server/db/config.js";
 
 test("local database paths and file URLs resolve to the same project-root file", () => {
   const filename = path.join(

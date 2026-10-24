@@ -2,34 +2,51 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "../../lib/session.js";
-import { executeStationMutation } from "../../../server/station-mutations.js";
-import { signOut } from "../../../server/auth-session.js";
+import { getCurrentUser, signOut } from "../../server/auth/auth.js";
+import { createSeries, updateSeries } from "../../server/dto/series.js";
+import { createVideo, updateVideo } from "../../server/dto/videos.js";
+import { createProject, updateProject } from "../../server/dto/projects.js";
+import { updateUser } from "../../server/dto/users.js";
+import { publicError } from "../../lib/errors.js";
 
-async function mutate(operation, input) {
-  const result = await executeStationMutation(
-    await getCurrentUser(),
-    operation,
-    input,
-  );
-  if (result.ok) revalidatePath("/station", "layout");
-  return result;
+async function mutate(operation) {
+  try {
+    await operation(await getCurrentUser());
+  } catch (error) {
+    const { status, message } = publicError(error);
+    if (status >= 500) console.error(error.message);
+    return { error: message };
+  }
+  revalidatePath("/station", "layout");
+  return { ok: true };
 }
 
 export async function saveSeries(input) {
-  return mutate("series", input);
+  return mutate((user) =>
+    input?.id == null
+      ? createSeries(user, input)
+      : updateSeries(user, input.id, input),
+  );
 }
 
 export async function saveVideo(input) {
-  return mutate("video", input);
+  return mutate((user) =>
+    input?.id == null
+      ? createVideo(user, input)
+      : updateVideo(user, input.id, input),
+  );
 }
 
 export async function saveProject(input) {
-  return mutate("project", input);
+  return mutate((user) =>
+    input?.id == null
+      ? createProject(user, input)
+      : updateProject(user, input.id, input),
+  );
 }
 
 export async function changeMemberRole(input) {
-  return mutate("role", input);
+  return mutate((user) => updateUser(user, input?.id, input));
 }
 
 export async function logoutAction() {
