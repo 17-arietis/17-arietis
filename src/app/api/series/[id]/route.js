@@ -1,5 +1,5 @@
 import { endpoint } from "../../../../server/http.js";
-import { updateSeries } from "../../../../server/dto/series.js";
+import { updateSeries } from "../../../../server/services/series.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,6 +1,6 @@
 import { requirePageRole } from "@/server/auth/auth.js";
 import { stationSummary } from "@/server/station.js";
-import { listUsers } from "@/server/dto/users.js";
+import { listUsers } from "@/server/services/users.js";
 import StationShell from "../../../components/station/shell/StationShell.jsx";
 import MembersTable from "../../../components/station/team/MembersTable.jsx";
 import { logoutAction, searchVideos, changeMemberRole } from "../actions.js";

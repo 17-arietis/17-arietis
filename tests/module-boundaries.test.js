@@ -60,6 +60,24 @@ test("client module graphs cannot import server code except through Server Actio
   }
 });
 
+test("DTOs depend only on pure DTO and shared modules; app entries call services", () => {
+  for (const file of files) {
+    for (const specifier of dependencies(file)) {
+      const target = localFile(file, specifier);
+      if (within(file, "server/dto")) {
+        assert.ok(
+          target && (within(target, "server/dto") || within(target, "lib")),
+          "DTO imports a non-pure dependency: " + file + " -> " + specifier,
+        );
+      }
+      if (within(file, "app")) {
+        assert.ok(!target || !within(target, "server/dto"), "App entry imports a DTO directly: " + file);
+      }
+    }
+    if (within(file, "server/dto")) assert.doesNotMatch(sources.get(file), /\bprocess\.env\b/);
+  }
+});
+
 test("server and shared modules have no circular dependencies", () => {
   const visited = new Set();
   const active = new Set();

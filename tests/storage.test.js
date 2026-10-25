@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { s3StorageConfig, getS3SignedObjectUrl } from "../src/lib/storage.js";
+import { s3StorageConfig, getS3SignedObjectUrl } from "../src/server/storage.js";
 
 const s3 = {
   S3_ENDPOINT: "https://s3.example.com",

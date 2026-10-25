@@ -1,5 +1,5 @@
 import { endpoint } from "../../../../server/http.js";
-import { updateProject } from "../../../../server/dto/projects.js";
+import { updateProject } from "../../../../server/services/projects.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

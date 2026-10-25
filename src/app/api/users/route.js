@@ -1,5 +1,5 @@
 import { endpoint } from "../../../server/http.js";
-import { listUsers } from "../../../server/dto/users.js";
+import { listUsers } from "../../../server/services/users.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

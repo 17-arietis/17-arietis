@@ -62,6 +62,9 @@ test("Auth.js ignores client privileges and session updates; authVersion revokes
   assert.equal((await visitor("/api/auth/session")).data.user.name, "新昵称");
   const admin = client();
   await admin.signIn("demo", { role: "admin" });
+  assert.equal((await admin("/api/users/" + user.id, { role: "user" }, "PATCH")).status, 200);
+  assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 0);
+  assert.equal((await client(cookies)("/api/videos")).status, 200);
   assert.equal((await admin("/api/users/" + user.id, { role: "member" }, "PATCH")).status, 200);
   assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 1);
   assert.equal((await client(cookies)("/api/videos")).status, 401);
@@ -69,6 +72,9 @@ test("Auth.js ignores client privileges and session updates; authVersion revokes
   const fresh = await visitor.signIn("credentials", { email: user.email, password });
   assert.equal(fresh.error, null);
   assert.equal(fresh.data.user.role, "member");
+  assert.equal((await visitor("/api/projects")).status, 200);
+  assert.equal((await admin("/api/users/" + user.id, { role: "member" }, "PATCH")).status, 200);
+  assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 1);
   assert.equal((await visitor("/api/projects")).status, 200);
   assert.deepEqual(await db.$queryRawUnsafe("SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'"), []);
 });

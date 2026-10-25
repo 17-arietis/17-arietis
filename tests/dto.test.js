@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cleanUser } from "../src/server/dto/users.js";
-import { videoDto } from "../src/server/dto/videos.js";
+import { adminVideoDto, videoDto } from "../src/server/dto/videos.js";
 import { seriesDto } from "../src/server/dto/series.js";
 import { projectDto } from "../src/server/dto/projects.js";
 
@@ -17,8 +17,8 @@ test("DTOs exclude internal columns, including future fields and related user se
   };
   const outputs = [
     cleanUser(user),
-    videoDto(video, user),
-    videoDto(video, { role: "admin" }),
+    videoDto(video),
+    adminVideoDto(video),
     seriesDto({ id: "series", name: "系列", tags: "[]", videos: [{ publishedAt: date }], ...secret }),
     projectDto({
       id: 1, title: "项目", createdAt: date, updatedAt: date, creator: user,

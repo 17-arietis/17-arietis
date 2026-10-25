@@ -3,10 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentUser, signOut } from "../../server/auth/auth.js";
-import { createSeries, updateSeries } from "../../server/dto/series.js";
-import { createVideo, updateVideo } from "../../server/dto/videos.js";
-import { createProject, updateProject } from "../../server/dto/projects.js";
-import { updateUser } from "../../server/dto/users.js";
+import { createSeries, updateSeries } from "../../server/services/series.js";
+import { createVideo, updateVideo } from "../../server/services/videos.js";
+import { createProject, updateProject } from "../../server/services/projects.js";
+import { changeUserRole } from "../../server/services/users.js";
 import { publicError } from "../../lib/errors.js";
 
 async function mutate(operation) {
@@ -46,7 +46,7 @@ export async function saveProject(input) {
 }
 
 export async function changeMemberRole(input) {
-  return mutate((user) => updateUser(user, input?.id, input));
+  return mutate((user) => changeUserRole(user, input?.id, input));
 }
 
 export async function logoutAction() {

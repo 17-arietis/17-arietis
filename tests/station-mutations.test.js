@@ -34,10 +34,10 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     const database = await import("../src/server/db/client.js");
     closeDatabase = database.closeDatabase;
     const db = database.getPrisma();
-    const { createSeries, updateSeries, listSeries } = await import("../src/server/dto/series.js");
-    const { createVideo, updateVideo, listVideos, playVideo } = await import("../src/server/dto/videos.js");
-    const { createProject, updateProject, listProjects, projectPreview } = await import("../src/server/dto/projects.js");
-    const { updateUser, listUsers } = await import("../src/server/dto/users.js");
+    const { createSeries, updateSeries, listSeries } = await import("../src/server/services/series.js");
+    const { createVideo, updateVideo, listVideos, playVideo } = await import("../src/server/services/videos.js");
+    const { createProject, updateProject, listProjects, projectPreview } = await import("../src/server/services/projects.js");
+    const { changeUserRole, listUsers } = await import("../src/server/services/users.js");
     const [admin, member, user, guest] = await Promise.all(
       ["admin", "member", "user", "guest"].map((role) =>
         db.user.create({
@@ -57,7 +57,7 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
       { run: (actor) => updateVideo(actor, "missing", {}), minimum: "admin" },
       { run: (actor) => createProject(actor, {}), minimum: "member" },
       { run: (actor) => updateProject(actor, 1, {}), minimum: "member" },
-      { run: (actor) => updateUser(actor, user.id, { role: "admin" }), minimum: "admin" },
+      { run: (actor) => changeUserRole(actor, user.id, { role: "admin" }), minimum: "admin" },
     ];
     for (const { run, minimum } of mutations) {
       await assert.rejects(run(null), { status: 401 });
@@ -81,7 +81,7 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     await assert.rejects(updateSeries(admin, null, {}), { status: 400 });
     await assert.rejects(updateVideo(admin, "", {}), { status: 400 });
     await assert.rejects(updateProject(member, "not-an-id", {}), { status: 400 });
-    await assert.rejects(updateUser(admin, null, { role: "member" }), { status: 400 });
+    await assert.rejects(changeUserRole(admin, null, { role: "member" }), { status: 400 });
 
     const project = await createProject(member, {
       title: "制作项目", description: "说明", status: "in_progress",
@@ -115,12 +115,18 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     assert.equal(Object.hasOwn(publicVideo, "objectKey"), false);
     assert.equal(publicVideo.hasLocalSource, true);
 
-    await assert.rejects(updateUser(admin, admin.id, { role: "user" }), { status: 400 });
-    await assert.rejects(updateUser(admin, user.id, { role: "unknown" }), { status: 400 });
+    await assert.rejects(changeUserRole(admin, admin.id, { role: "user" }), { status: 400 });
+    await assert.rejects(changeUserRole(admin, user.id, { role: "unknown" }), { status: 400 });
+    await assert.rejects(changeUserRole(admin, "missing-user", { role: "member" }), { status: 404 });
     assert.equal(user.authVersion, 0);
-    const changed = await updateUser(admin, user.id, { role: "member" });
+    const unchanged = await changeUserRole(admin, user.id, { role: "user" });
+    assert.equal(unchanged.role, "user");
+    assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 0);
+    const changed = await changeUserRole(admin, user.id, { role: "member" });
     assert.equal(changed.role, "member");
     assert.equal(Object.hasOwn(changed, "authVersion"), false);
+    assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 1);
+    await changeUserRole(admin, user.id, { role: "member" });
     assert.equal((await db.user.findUnique({ where: { id: user.id } })).authVersion, 1);
   } finally {
     bootstrap.close();

@@ -1,8 +1,8 @@
 import { requirePageRole } from "@/server/auth/auth.js";
 import { catalogueView } from "../../../lib/catalogue.js";
 import { stationSummary } from "@/server/station.js";
-import { listSeries } from "@/server/dto/series.js";
-import { listVideos } from "@/server/dto/videos.js";
+import { listSeries } from "@/server/services/series.js";
+import { listVideos } from "@/server/services/videos.js";
 import StationShell from "../../../components/station/shell/StationShell.jsx";
 import ResourceEditor from "../../../components/station/team/ResourceEditor.jsx";
 import PortalClient from "../PortalClient.jsx";

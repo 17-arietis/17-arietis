@@ -1,6 +1,6 @@
 import { requirePageRole } from "@/server/auth/auth.js";
 import { stationSummary } from "@/server/station.js";
-import { listProjects } from "@/server/dto/projects.js";
+import { listProjects } from "@/server/services/projects.js";
 import StationShell from "../../../components/station/shell/StationShell.jsx";
 import StationProjects from "../../../components/station/team/StationProjects.jsx";
 import ProjectEditor from "../../../components/station/team/ProjectEditor.jsx";
