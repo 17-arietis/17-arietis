@@ -75,6 +75,7 @@ model Project {
   id          Int      @id @default(autoincrement())
   title       String
   description String?
+  durationMs  BigInt?  @map("duration_ms")
   status      String   @default("in_progress")
   createdBy   String   @map("created_by")
   createdAt   DateTime @default(now()) @map("created_at")
@@ -108,6 +109,8 @@ model Task {
   @@index([projectId, stage], map: "idx_tasks_project_stage")
   @@index([projectId, startMs, endMs], map: "idx_tasks_project_time")
   @@index([projectId, status], map: "idx_tasks_project_status")
+  @@index([userId, projectId, status], map: "idx_tasks_user_project_status")
+  @@index([projectId, stage, startMs, endMs], map: "idx_tasks_project_stage_time")
   @@map("tasks")
 }
 

@@ -3,6 +3,9 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
+  outputFileTracingExcludes: {
+    "/*": ["./.local/development-secret", "./.local/development-secret.*.tmp"],
+  },
   serverExternalPackages: [
     "@prisma/client",
     "@prisma/adapter-libsql",

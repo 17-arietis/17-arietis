@@ -5,7 +5,15 @@ import { redirect } from "next/navigation";
 import { getCurrentUser, signOut } from "../../server/auth/auth.js";
 import { createSeries, updateSeries } from "../../server/services/series.js";
 import { createVideo, updateVideo } from "../../server/services/videos.js";
-import { createProject, updateProject } from "../../server/services/projects.js";
+import {
+  createProject,
+  updateProject,
+} from "../../server/services/projects.js";
+import {
+  joinProject,
+  updateTask,
+  changeTaskStatus,
+} from "../../server/services/tasks.js";
 import { changeUserRole } from "../../server/services/users.js";
 import { publicError } from "../../lib/errors.js";
 
@@ -15,6 +23,7 @@ async function mutate(operation) {
   } catch (error) {
     const { status, message } = publicError(error);
     if (status >= 500) console.error(error.message);
+    if (status === 409) revalidatePath("/station", "layout");
     return { error: message };
   }
   revalidatePath("/station", "layout");
@@ -43,6 +52,18 @@ export async function saveProject(input) {
       ? createProject(user, input)
       : updateProject(user, input.id, input),
   );
+}
+
+export async function participateInProject(input) {
+  return mutate((user) => joinProject(user, input?.projectId, input));
+}
+
+export async function saveTask(input) {
+  return mutate((user) => updateTask(user, input?.taskId, input));
+}
+
+export async function setTaskStatus(input) {
+  return mutate((user) => changeTaskStatus(user, input?.taskId, input));
 }
 
 export async function changeMemberRole(input) {

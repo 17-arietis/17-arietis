@@ -5,6 +5,19 @@ export function objectInput(input) {
     throw fail(400, "提交内容格式不正确");
   return input;
 }
+export function integerId(value, label = "记录") {
+  if (!/^[1-9]\d*$/.test(String(value))) throw fail(400, `${label} ID 无效`);
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id > 2147483647)
+    throw fail(400, `${label} ID 无效`);
+  return id;
+}
+
+export function milliseconds(value, label, minimum = 0) {
+  if (!Number.isSafeInteger(value) || value < minimum)
+    throw fail(400, `${label}须为有效的毫秒数`);
+  return BigInt(value);
+}
 export function recordId(value) {
   return field({ id: value == null ? value : String(value) }, "id", 200);
 }

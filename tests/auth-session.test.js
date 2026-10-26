@@ -109,7 +109,20 @@ test("expired, modified, legacy and versionless tokens fail closed; deleted and 
   const wrongKey = await encode({ ...options, secret: "another-secret-with-at-least-32-characters", token: { sub: user.id, authVersion: 0 } });
   for (const value of [expired, versionless, wrongKey, jar[key].slice(0, 30) + "tampered"]) {
     assert.equal((await client({ [key]: value })("/api/videos")).status, 401);
+    const stale = client({ [key]: value });
+    const session = await stale("/api/auth/session");
+    assert.equal(session.data, null);
+    assert.ok(session.response.headers.getSetCookie().some((cookie) => cookie.startsWith(key + "=") && cookie.includes("Max-Age=0")));
+    assert.equal(stale.cookies()[key], "");
+    assert.equal((await stale("/api/auth/session")).data, null);
   }
+  const split = Math.floor(wrongKey.length / 2);
+  const chunked = client({ [key + ".0"]: wrongKey.slice(0, split), [key + ".1"]: wrongKey.slice(split) });
+  assert.equal((await chunked("/api/auth/session")).data, null);
+  assert.equal(chunked.cookies()[key + ".0"], "");
+  assert.equal(chunked.cookies()[key + ".1"], "");
+  assert.equal((await chunked.signIn("credentials", { email: user.email, password })).error, null);
+  assert.equal((await chunked("/api/videos")).status, 200);
   assert.equal((await client({ arietis_session: "legacy-database-token" })("/api/videos")).status, 401);
   await db.user.update({ where: { id: user.id }, data: { role: "guest" } });
   assert.equal((await client(jar)("/api/videos")).status, 401);

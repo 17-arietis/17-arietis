@@ -443,7 +443,7 @@ test("projects use authenticated creators and derive progress from tasks instead
   const project = await member("/api/projects", {
     title: "任务驱动项目",
     description: "说明",
-    createdBy: "forged",
+    createdBy: "forged", durationMs: 600000,
   });
   assert.equal(project.status, 201);
   assert.equal(typeof project.data.project.id, "number");

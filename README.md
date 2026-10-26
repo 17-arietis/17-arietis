@@ -24,6 +24,8 @@ npm run build
 
 `npm run start` 启动生产构建，要求先配置数据库、密钥并执行迁移。Auth.js 会话迁移、AUTH_SECRET 配置和旧登录失效说明见 [JWT 迁移说明](docs/auth-jwt-migration.md)。数据库地址始终来自 `DATABASE_URL`，不会自动切换或回退。Next.js 自动读取 `.env` / `.env.local`；Prisma CLI 和迁移脚本读取根目录 `.env`。`APP_ORIGIN` 必须与实际访问地址一致（`localhost` 与 `127.0.0.1` 是不同源）。
 
+开发环境未配置密钥时，会自动生成并复用 `.local/development-secret`，重启服务不会再更换登录密钥。此文件不提交到 Git。首次切换到持久密钥后，已有登录需要重新登录一次；入口页会通过现有会话接口清理失效 Cookie。显式配置 `AUTH_SECRET` 时仍需至少 32 个字符。
+
 ## 数据库配置和迁移
 
 本地文件：
@@ -113,7 +115,8 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `src/components`：React 客户端界面。Three.js 星空仅在需要时动态加载，动画和标签投影不逐帧触发 React 渲染。
 - `src/server/auth/auth.js`：统一 Auth.js 配置、JWT/authVersion 校验和页面会话读取；登录 Cookie、CSRF 与续期由 Auth.js 管理。
 - `src/server/auth/credentials.js`：密码登录、发起注册和验证码消费；`demo.js` 合并演示登录与示例数据；`gate.js` 管理独立的星空入口凭证；`rate-limit.js` 提供数据库限流。
-- `src/server/dto/series.js` / `videos.js` / `projects.js` / `users.js`：按业务合并数据库查询、创建、更新、输入校验和 DTO 输出。所有受限业务入口在函数内部检查角色，结果按字段白名单序列化；API 与 Server Actions 直接调用同一业务函数。
+- `src/server/services/series.js` / `videos.js` / `projects.js` / `users.js`：按领域组织数据库查询、创建、更新、输入校验和事务。受限业务入口在函数内部检查角色；API、Server Actions 与服务端页面调用服务函数。用户角色实际变化时才递增 `authVersion`，使旧 JWT 失效；重复提交相同角色保留登录状态。
+- `src/server/dto/`：纯数据映射，按字段白名单生成输出、序列化日期和计算展示统计，不访问数据库或执行鉴权。视频服务根据权限选择普通展示或管理员编辑 DTO。测试辅助 CLI 继续直接通过 Prisma 管理数据库条目，仅复用用户 DTO 格式化输出。
 - `src/server/http.js`：请求格式、来源检查、HTTP 响应和自有入口 Cookie；不手工解析 JWT，不配置业务角色。业务函数返回数据，路由负责 HTTP 状态码，Actions 负责表单反馈与页面刷新。
 - `src/server/db/client.js` / `db/config.js`：Prisma 单例与数据库地址解析，供网站、CLI 和迁移工具共用；`config.js` 保存应用运行配置，`security.js` 提供 `sha256Hex`、`generateRandomSecret`、`hashPassword` 和 `verifyPassword`。
 - `src/server/station.js`：首页摘要；`mail.js` / `storage.js`：外部邮件和对象存储；`validation.js`：通用服务端输入校验。
@@ -132,6 +135,8 @@ npm run favicon:scale -- 1     # 恢复原始大小
 Video 已展开为独立列：id、title、series_id、episode、duration、object_key、subtitle_key、poster、external_url、tags、published_at；已移除 payload、副标题、简介、分类和年份。管理员表单与接口同步采用新字段，普通用户接口仍隐藏 S3 私有文件路径。
 
 项目使用 projects、tasks、task_dependencies、task_files 四表结构，详细说明见 [数据表说明](docs/database-schema.md)。项目进度由 done 任务数 / 总任务数计算，阶段进度和成员列表同样从任务读取，不再提供手动进度滑块。创建人取当前会话用户。
+
+制作工坊支持全部项目、我参与的和我发布的视图。只有发布者或管理员可编辑项目，成员可以认领翻译、时轴、校对的时间段或整集压制任务；后序等待覆盖对应范围的全部前序完成。负责人自行确认任务完成，管理员可重分配和退回任务。业务通过 Server Actions 调用项目和任务服务，没有新增 HTTP API。新项目须填写视频总时长，旧项目补齐后才开放参与。
 
 执行 npm run db:generate 后再执行 npm run db:migrate，并重启服务。迁移前备份数据库。此次迁移会按要求删除字段；旧项目的期号并入标题，阶段转换成未指定时间段和认领人的任务。旧数据无创建人，使用不可登录的“历史项目迁移”账户标记；原始信息保留在迁移前的数据库备份里。
 

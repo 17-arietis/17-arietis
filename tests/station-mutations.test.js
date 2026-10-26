@@ -85,7 +85,7 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
 
     const project = await createProject(member, {
       title: "制作项目", description: "说明", status: "in_progress",
-      createdBy: admin.id,
+      createdBy: admin.id, durationMs: 600000,
     });
     assert.equal(project.createdBy, member.id);
     await assert.rejects(updateProject(member, project.id, { progress: 100 }), { status: 400 });

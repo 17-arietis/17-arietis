@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { getSession, signIn } from "next-auth/react";
 
 const SkyGate = dynamic(() => import("../sky/SkyGate.jsx"), {
   ssr: false,
@@ -305,6 +305,13 @@ export default function GateClient({
     [error, setError] = useState("");
   const [unlocking, setUnlocking] = useState(false);
   const canEnter = user && user.role !== "guest";
+  useEffect(() => {
+    if (!user) {
+      // Server rendering cannot write cookies. The existing session endpoint
+      // clears invalid/expired cookies so subsequent page loads stay clean.
+      void getSession({ broadcast: false });
+    }
+  }, [user]);
   function login() {
     if (canEnter) router.push("/station");
     else {

@@ -96,7 +96,7 @@ export default async function Page({ searchParams }) {
               {projects.map((project) => (
                 <Link
                   prefetch={false}
-                  href="/station/projects"
+                  href={`/station/projects/${project.id}`}
                   key={project.id}
                   className="project-preview-card"
                 >

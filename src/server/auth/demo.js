@@ -1,7 +1,7 @@
 import { getPrisma } from "../db/client.js";
 import { production } from "../config.js";
 import { generateRandomSecret, hashPassword } from "../security.js";
-import { roles } from "../../lib/roles.js";
+import { roles, hasRole } from "../../lib/roles.js";
 import { pipeline } from "../../lib/workflow.js";
 import { fail } from "../../lib/errors.js";
 import { cleanUser } from "../dto/users.js";
@@ -93,7 +93,7 @@ async function seedDemo(user) {
       update: {},
     });
   }
-  if (!(await db.project.count())) {
+  if (hasRole(user, "member") && !(await db.project.count())) {
     const names = [
       "星之旅人 · EP.04",
       "海风来信 · EP.12",
@@ -107,10 +107,14 @@ async function seedDemo(user) {
           description: "本地演示项目",
           status: index === 3 ? "completed" : "in_progress",
           createdBy: user.id,
+          durationMs: 1440000n,
           tasks: {
             create: pipeline.map(
               ([stage], ordinal) => ({
                 stage,
+                userId: user.id,
+                startMs: 0n,
+                endMs: 1440000n,
                 status:
                   index === 3 || ordinal < index
                     ? "done"

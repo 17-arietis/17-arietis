@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { App, Button, Form, Input, Modal, Select } from "antd";
 
 import { projectStatusNames as statusNames } from "@/lib/workflow.js";
+import VideoTimeInput from "./VideoTimeInput.jsx";
 
 export default function ProjectEditor({ project = null, onSave }) {
   const [open, setOpen] = useState(false);
@@ -11,11 +12,19 @@ export default function ProjectEditor({ project = null, onSave }) {
   const [saving, startSaving] = useTransition();
   const { message } = App.useApp();
   function submit(values) {
+    const durationMs = values.duration;
+    if (!durationMs) {
+      setError("请选择大于零的视频总时长。");
+      return;
+    }
     startSaving(async () => {
       setError("");
       try {
         const result = await onSave({
-          ...values,
+          title: values.title,
+          description: values.description,
+          status: values.status,
+          durationMs,
           ...(project ? { id: project.id } : {}),
         });
         if (result.error) {
@@ -32,6 +41,10 @@ export default function ProjectEditor({ project = null, onSave }) {
   const options = Object.entries(statusNames).map(([value, label]) => ({
     value,
     label,
+    disabled:
+      value === "completed" &&
+      !project?.canFinish &&
+      project?.status !== "completed",
   }));
   if (project?.status && !statusNames[project.status])
     options.push({ value: project.status, label: project.status });
@@ -69,6 +82,7 @@ export default function ProjectEditor({ project = null, onSave }) {
             title: project?.title || "",
             description: project?.description || "",
             status: project?.status || "in_progress",
+            duration: project?.durationMs ?? null,
           }}
         >
           <Form.Item
@@ -82,6 +96,14 @@ export default function ProjectEditor({ project = null, onSave }) {
           </Form.Item>
           <Form.Item name="description" label="项目说明">
             <Input.TextArea maxLength={10000} rows={3} />
+          </Form.Item>
+          <Form.Item
+            name="duration"
+            label="视频总时长"
+            rules={[{ required: true, message: "请选择视频总时长。" }]}
+            extra="选择时、分、秒。任务时间段以此为上限。"
+          >
+            <VideoTimeInput label="视频总时长" />
           </Form.Item>
           <Form.Item name="status" label="项目状态">
             <Select options={options} />
@@ -98,7 +120,9 @@ export default function ProjectEditor({ project = null, onSave }) {
             </p>
           ) : null}
           <div className="modal-actions">
-            <Button onClick={() => setOpen(false)}>取消</Button>
+            <Button disabled={saving} onClick={() => setOpen(false)}>
+              取消
+            </Button>
             <Button type="primary" htmlType="submit" loading={saving}>
               保存项目
             </Button>
