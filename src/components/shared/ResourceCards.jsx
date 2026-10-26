@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card } from "antd";
+import { seriesHref } from "../../lib/catalogue.js";
 
 const shortDate = (value) =>
   value && !Number.isNaN(new Date(value).getTime())
@@ -34,7 +35,7 @@ export function ResourcePoster({ src, className = "", eager = false }) {
   );
 }
 
-export function VideoCard({ video, onPlay, onEdit }) {
+export function VideoCard({ video, onEdit }) {
   const source = video.hasLocalSource
     ? video.externalUrl
       ? "◉ 本站 · ↗ 外部"
@@ -48,7 +49,11 @@ export function VideoCard({ video, onPlay, onEdit }) {
       variant="borderless"
       styles={{ body: { padding: 0 } }}
     >
-      <button className="station-video" onClick={() => onPlay(video)}>
+      <Link
+        className="station-video"
+        href={"/station/videos/" + encodeURIComponent(video.id)}
+        prefetch={false}
+      >
         <div className="station-video-image">
           <ResourcePoster src={video.poster} />
           <span className="station-play">▶</span>
@@ -66,7 +71,7 @@ export function VideoCard({ video, onPlay, onEdit }) {
         </div>
         <h3>{video.title}</h3>
         <p>{(video.tags || []).filter(Boolean).join(" · ")}</p>
-      </button>
+      </Link>
       {onEdit ? (
         <button
           className="station-edit-link"
@@ -89,7 +94,7 @@ export function SeriesCard({ series, onEdit }) {
     >
       <Link
         className="station-series-card"
-        href={"/station/videos?series=" + encodeURIComponent(series.id)}
+        href={seriesHref(series.id)}
         prefetch={false}
       >
         <ResourcePoster src={series.poster} />
@@ -104,6 +109,8 @@ export function SeriesCard({ series, onEdit }) {
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {series.description ? <p className="station-series-description">{series.description}</p> : null}
+          {series.tags?.length ? <p className="station-series-tags">{series.tags.join(" · ")}</p> : null}
         </div>
       </Link>
       {onEdit ? (

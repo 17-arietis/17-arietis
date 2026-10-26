@@ -1,10 +1,13 @@
 const first = (value) => (Array.isArray(value) ? value[0] || "" : value || "");
 
+export const seriesHref = (id) => "/station/series/" + encodeURIComponent(id);
+
 // Prepare the display data at the route boundary, including legacy series links.
 export function catalogueView(videos, series, section, params = {}) {
   const query = first(params.q);
-  const selected = first(params.series);
-  const oldest = first(params.order) === "oldest";
+  const overview = section === "overview";
+  const selected = overview ? "" : first(params.series);
+  const oldest = !overview && first(params.order) === "oldest";
   const term = query.trim().toLocaleLowerCase();
   const matches = (video) =>
     [video.title, video.episode, ...(video.tags || [])]
@@ -33,10 +36,8 @@ export function catalogueView(videos, series, section, params = {}) {
   );
   if (oldest) episodes.reverse();
   const sortParams = new URLSearchParams();
-  if (selected) sortParams.set("series", current?.id || selected);
   if (query) sortParams.set("q", query);
   if (!oldest) sortParams.set("order", "oldest");
-  const overview = section === "overview";
   return {
     query,
     selected,
@@ -47,6 +48,6 @@ export function catalogueView(videos, series, section, params = {}) {
     overview,
     feature: series[0] || null,
     episodes: overview ? episodes.slice(0, 6) : episodes,
-    sortHref: `/station/videos${sortParams.size ? `?${sortParams}` : ""}`,
+    sortHref: `${selected ? seriesHref(current?.id || selected) : "/station/series"}${sortParams.size ? `?${sortParams}` : ""}`,
   };
 }

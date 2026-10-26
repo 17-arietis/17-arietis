@@ -1,17 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
-import StationLibrary from "../../components/station/StationLibrary.jsx";
+import Link from "next/link";
+import { ResourcePoster, VideoCard } from "../../components/shared/ResourceCards.jsx";
+import { seriesHref } from "../../lib/catalogue.js";
+import useResourceEditor from "../../components/station/useResourceEditor.jsx";
 
-const VideoPlayer = dynamic(
-  () => import("../../components/station/VideoPlayer.jsx"),
-);
-const ResourceEditor = dynamic(
-  () => import("../../components/station/team/ResourceEditor.jsx"),
-);
-
-// Browser requests and cross-dialog state live at the route boundary.
+// Editing stays on the catalogue; watching has its own route.
 export default function PortalClient({
   view,
   series = [],
@@ -19,99 +13,39 @@ export default function PortalClient({
   onSaveSeries,
   onSaveVideo,
 }) {
-  const [video, setVideo] = useState(null);
-  const [playback, setPlayback] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [editor, setEditor] = useState(null);
-  const requestId = useRef(0);
-  const focusReturn = useRef(null);
-  useEffect(
-    () => () => {
-      requestId.current++;
-    },
-    [],
-  );
-
-  async function play(item) {
-    if (!video) focusReturn.current = document.activeElement;
-    const request = ++requestId.current;
-    setVideo(item);
-    setPlayback(null);
-    setError("");
-    setLoading(Boolean(item.hasLocalSource));
-    if (!item.hasLocalSource) {
-      if (!item.externalUrl) setError("这期视频尚未配置观看来源。");
-      return;
-    }
-    try {
-      const response = await fetch(
-        "/api/videos/" + encodeURIComponent(item.id) + "/play",
-        {
-          credentials: "same-origin",
-          cache: "no-store",
-        },
-      );
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok)
-        throw new Error(result.error || "暂时无法获取播放地址，请稍后重试。");
-      if (!result.url)
-        throw new Error("这部作品尚未配置视频文件，请等待管理员上传。");
-      if (request === requestId.current) setPlayback(result);
-    } catch (reason) {
-      if (request === requestId.current) setError(reason.message);
-    } finally {
-      if (request === requestId.current) setLoading(false);
-    }
-  }
-  function closePlayer() {
-    requestId.current++;
-    setVideo(null);
-    setPlayback(null);
-    setLoading(false);
-  }
-  function edit(kind, item) {
-    if (!video) focusReturn.current = document.activeElement;
-    setEditor({ kind, item, open: true });
-    closePlayer();
-  }
-  function restoreFocus() {
-    if (focusReturn.current?.isConnected) focusReturn.current.focus();
-  }
+  const { edit, editor } = useResourceEditor({ series, onSaveSeries, onSaveVideo });
+  const { feature, episodes, term } = view;
   return (
     <>
-      <StationLibrary
-        view={view}
-        onPlay={play}
-        onEditSeries={canEdit ? (item) => edit("series", item) : undefined}
-        onEditVideo={canEdit ? (item) => edit("video", item) : undefined}
-      />
-      <VideoPlayer
-        video={video}
-        playback={playback}
-        loading={loading}
-        error={error}
-        onClose={closePlayer}
-        onRetry={() => play(video)}
-        onError={setError}
-        onEdit={canEdit ? (item) => edit("video", item) : undefined}
-        afterClose={editor ? undefined : restoreFocus}
-      />
-      {editor ? (
-        <ResourceEditor
-          key={editor.kind + "-" + editor.item.id}
-          kind={editor.kind}
-          item={editor.item}
-          series={series}
-          open={editor.open}
-          onSave={editor.kind === "series" ? onSaveSeries : onSaveVideo}
-          onClose={() => setEditor((current) => ({ ...current, open: false }))}
-          afterClose={() => {
-            setEditor(null);
-            restoreFocus();
-          }}
-        />
+      {feature && !term ? (
+        <section className="station-feature" aria-label="推荐系列">
+          <Link className="station-feature-art" href={seriesHref(feature.id)} prefetch={false} aria-label={`查看${feature.name}全部单集`}>
+            <ResourcePoster src={feature.poster} eager />
+          </Link>
+          <div className="station-feature-copy">
+            <span className="station-kicker">推荐系列 / FEATURED SERIES</span>
+            <h2>{feature.name}</h2>
+            {feature.description ? <p>{feature.description}</p> : null}
+            <Link className="station-primary" href={seriesHref(feature.id)} prefetch={false}>
+              打开这一系列 <span>↗</span>
+            </Link>
+            <small>共 {feature.episodeCount} 期</small>
+            {canEdit ? <button className="station-edit-link" onClick={() => edit("series", feature)}>编辑系列 ↗</button> : null}
+          </div>
+        </section>
       ) : null}
+      <section aria-label={term ? "搜索结果" : "最近更新视频"}>
+        <div className="station-section-title">
+          <h2>{term ? "搜索结果" : "最近更新"} <small>LATEST RELEASES</small></h2>
+          <Link href="/station/series" prefetch={false}>浏览系列 ↗</Link>
+        </div>
+        {episodes.length ? (
+          <div className="station-video-grid">
+            {episodes.map((video) => <VideoCard key={video.id} video={video} onEdit={canEdit ? (item) => edit("video", item) : undefined} />)}
+          </div>
+        ) : <p className="station-empty">{term ? "没有找到匹配的视频，换一个关键词试试。" : "还没有可展示的单集。"}</p>}
+      </section>
+      {editor}
     </>
   );
 }

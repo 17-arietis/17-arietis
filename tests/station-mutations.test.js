@@ -35,7 +35,7 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     closeDatabase = database.closeDatabase;
     const db = database.getPrisma();
     const { createSeries, updateSeries, listSeries } = await import("../src/server/services/series.js");
-    const { createVideo, updateVideo, listVideos, playVideo } = await import("../src/server/services/videos.js");
+    const { createVideo, updateVideo, listVideos, playVideo, getVideoPage } = await import("../src/server/services/videos.js");
     const { createProject, updateProject, listProjects, projectPreview } = await import("../src/server/services/projects.js");
     const { changeUserRole, listUsers } = await import("../src/server/services/users.js");
     const [admin, member, user, guest] = await Promise.all(
@@ -72,6 +72,10 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     await assert.rejects(listUsers(member), { status: 403 });
     await assert.rejects(playVideo(null, "missing"), { status: 401 });
     await assert.rejects(playVideo(guest, "missing"), { status: 403 });
+    await assert.rejects(getVideoPage(null, "missing"), { status: 401 });
+    await assert.rejects(getVideoPage(guest, "missing"), { status: 403 });
+    await assert.rejects(getVideoPage(user, "missing"), { status: 404 });
+    await assert.rejects(getVideoPage(user, ""), { status: 400 });
     assert.deepEqual(await projectPreview(user), []);
 
     for (const run of [createSeries, createVideo, createProject]) {
@@ -114,6 +118,29 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     const publicVideo = (await listVideos(user)).find((item) => item.id === video.id);
     assert.equal(Object.hasOwn(publicVideo, "objectKey"), false);
     assert.equal(publicVideo.hasLocalSource, true);
+
+    // The watch page exposes just the current series, in stable playback order.
+    const earlier = await createVideo(admin, {
+      title: "先行篇", seriesId: series.id, publishedAt: "2020-01-01",
+      objectKey: "private/earlier.mp4", subtitleKey: "private/earlier.vtt",
+    });
+    const standalone = await createVideo(admin, { title: "独立影像" });
+    const watch = await getVideoPage(user, video.id);
+    assert.equal(watch.video.title, "新标题");
+    assert.equal(watch.series.id, series.id);
+    assert.equal(watch.series.description, "简介");
+    assert.deepEqual(watch.episodes.map((item) => item.id), [earlier.id, video.id]);
+    for (const item of [watch.video, ...watch.episodes]) {
+      assert.equal(Object.hasOwn(item, "objectKey"), false);
+      assert.equal(Object.hasOwn(item, "subtitleKey"), false);
+    }
+    const adminWatch = await getVideoPage(admin, earlier.id);
+    assert.equal(adminWatch.video.objectKey, "private/earlier.mp4");
+    assert.equal(adminWatch.video.subtitleKey, "private/earlier.vtt");
+    assert.ok(adminWatch.episodes.every((item) => !Object.hasOwn(item, "objectKey")));
+    const standaloneWatch = await getVideoPage(user, standalone.id);
+    assert.equal(standaloneWatch.series, null);
+    assert.deepEqual(standaloneWatch.episodes.map((item) => item.id), [standalone.id]);
 
     await assert.rejects(changeUserRole(admin, admin.id, { role: "user" }), { status: 400 });
     await assert.rejects(changeUserRole(admin, user.id, { role: "unknown" }), { status: 400 });

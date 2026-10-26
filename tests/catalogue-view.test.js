@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogueView } from "../src/lib/catalogue.js";
+import { catalogueView, seriesHref } from "../src/lib/catalogue.js";
 
 const series = [
   {
@@ -55,8 +55,8 @@ test("series bookmarks accept legacy names and sorting preserves canonical IDs a
     ["old", "new"],
   );
   assert.equal(
-    new URL(view.sortHref, "https://example.test").searchParams.get("series"),
-    "series-a",
+    new URL(view.sortHref, "https://example.test").pathname,
+    "/station/series/series-a",
   );
   assert.equal(
     new URL(view.sortHref, "https://example.test").searchParams.get("q"),
@@ -93,7 +93,7 @@ test("search matches series metadata and video tags; unknown series cannot show 
   );
 });
 
-test("overview limits displayed episodes while the series page retains the full result", () => {
+test("overview limits displayed episodes while series details retain the full result", () => {
   const many = Array.from({ length: 9 }, (_, id) => ({
     id,
     title: "Video " + id,
@@ -101,4 +101,12 @@ test("overview limits displayed episodes while the series page retains the full 
   }));
   assert.equal(catalogueView(many, [], "overview").episodes.length, 6);
   assert.equal(catalogueView(many, [], "videos").episodes.length, 9);
+});
+
+test("overview always shows recent videos across series, even with stale series and sort parameters", () => {
+  const view = catalogueView(videos, series, "overview", { series: "series-a", order: "oldest" });
+  assert.deepEqual(view.episodes.map(({ id }) => id), ["new", "middle", "old", "standalone"]);
+  assert.equal(view.selected, "");
+  assert.equal(view.oldest, false);
+  assert.equal(seriesHref("系列 / A"), "/station/series/" + encodeURIComponent("系列 / A"));
 });

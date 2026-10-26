@@ -27,6 +27,7 @@ export default function StationShell({
   query = "",
   onLogout,
   onSearch,
+  searchPlaceholder = "搜索视频或单集…",
   children,
 }) {
   const [logoutState, logout, loggingOut] = useActionState(onLogout, null);
@@ -39,8 +40,8 @@ export default function StationShell({
       path: "m3 10 9-7 9 7v10H3ZM9 20v-7h6v7",
     },
     {
-      id: "videos",
-      href: "/station/videos",
+      id: "series",
+      href: "/station/series",
       label: "系列",
       path: "M3 4h18v16H3ZM10 8l6 4-6 4Z",
       count: summary.seriesCount,
@@ -148,8 +149,8 @@ export default function StationShell({
                   key={query}
                   name="q"
                   defaultValue={query}
-                  aria-label="搜索影像"
-                  placeholder="搜索视频或单集…"
+                  aria-label={searchPlaceholder}
+                  placeholder={searchPlaceholder}
                 />
                 <button type="submit" aria-label="搜索">
                   ⌕

@@ -81,5 +81,10 @@ export async function logoutAction() {
 
 export async function searchVideos(formData) {
   const query = String(formData.get("q") || "").trim();
-  redirect(`/station/videos${query ? `?q=${encodeURIComponent(query)}` : ""}`);
+  redirect(`/station${query ? `?q=${encodeURIComponent(query)}` : ""}`);
+}
+
+export async function searchSeries(formData) {
+  const query = String(formData.get("q") || "").trim();
+  redirect(`/station/series${query ? `?q=${encodeURIComponent(query)}` : ""}`);
 }

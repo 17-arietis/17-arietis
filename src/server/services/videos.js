@@ -24,6 +24,35 @@ export async function listVideos(user) {
   ).map(toDto);
 }
 
+export async function getVideoPage(user, id) {
+  requireRole(user, "user");
+  id = recordId(id);
+  const row = await getPrisma().video.findUnique({
+    where: { id },
+    include: {
+      series: {
+        include: {
+          videos: { orderBy: [{ publishedAt: "asc" }, { id: "asc" }] },
+        },
+      },
+    },
+  });
+  if (!row) throw fail(404, "作品不存在");
+  return {
+    video: (user.role === "admin" ? adminVideoDto : videoDto)(row),
+    series: row.series
+      ? {
+          id: row.series.id,
+          name: row.series.name,
+          description: row.series.description,
+          category: row.series.category,
+        }
+      : null,
+    // Only the current video needs private editing fields for administrators.
+    episodes: (row.series?.videos || [row]).map(videoDto),
+  };
+}
+
 export async function createVideo(user, body) {
   requireRole(user, "admin");
   objectInput(body);
