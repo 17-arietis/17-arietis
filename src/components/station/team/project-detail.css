@@ -1,0 +1,25 @@
+.project-time-help { color: #62776c; font-size: 13px; line-height: 1.8; }
+.project-time-scroll { overflow-x: auto; border: 1px solid #dbe5de; border-radius: 12px; background: #fff; }
+.project-time-table { min-width: 780px; }
+.project-time-header, .project-time-body { display: grid; grid-template-columns: 106px repeat(4, minmax(0, 1fr)); }
+.project-time-header { background: #f3f7f1; border-bottom: 1px solid #dbe5de; }
+.project-time-header > div { padding: 16px 8px; text-align: center; border-right: 1px solid #dbe5de; color: #355943; }
+.project-time-header > div:last-child { border-right: 0; }
+.project-time-header small { display: block; margin: 6px 0; color: #718177; }
+.project-time-body { height: 680px; margin: 20px 0; }
+.project-time-ruler { position: relative; font-size: 12px; font-variant-numeric: tabular-nums; color: #718177; }
+.project-time-ruler span { position: absolute; right: 14px; transform: translateY(-50%); }
+.project-time-lane { position: relative; min-width: 0; border-left: 1px solid #dbe5de; }
+.project-time-lane.can-select { cursor: crosshair; touch-action: none; user-select: none; }
+.project-time-lane:focus-visible { outline: 2px solid #39755d; outline-offset: -2px; }
+.project-time-task, .project-time-selection { position: absolute; left: 8px; width: calc(100% - 16px); min-height: 3px; box-sizing: border-box; overflow: hidden; padding: 0 10px; text-align: left; border: 1px solid #cbd8cd; border-radius: 5px; background: #f0f4ee; color: #45604c; cursor: pointer; font: inherit; }
+.project-time-task strong, .project-time-task span, .project-time-task small { display: block; margin: 7px 0; }
+.project-time-task span, .project-time-task small { font-size: 12px; }
+.project-time-task.status-in_progress { background: #eef2fb; border-color: #a7b8d6; color: #4a6393; }
+.project-time-task.status-done { background: #e5f4e8; border-color: #a4cbb0; color: #327849; }
+.project-time-task.is-mine { border-left-width: 4px; }
+.project-time-task:hover, .project-time-task:focus-visible, .project-time-task:target { outline: 2px solid #39755d; outline-offset: 1px; z-index: 2; }
+.project-time-selection { z-index: 3; padding: 7px 10px; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.project-time-cursor { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed #39755d; z-index: 4; pointer-events: none; }
+.project-time-cursor span { position: absolute; right: 8px; bottom: 6px; padding: 4px 8px; border-radius: 5px; background: #314f3e; color: #fff; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px #314f3e26; }
+.project-time-cursor span.is-below { bottom: auto; top: 6px; }

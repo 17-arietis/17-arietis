@@ -13,13 +13,17 @@ import {
 
 const timeRule = { required: true, message: "请选择小时、分钟和秒。" };
 
-export default function JoinProjectDialog({ project, onSave, task = null }) {
-  const [open, setOpen] = useState(false);
+export default function JoinProjectDialog({ project, onSave, task = null, selection = null, onClose }) {
+  const [open, setOpen] = useState(!!selection);
+  function close() {
+    setOpen(false);
+    onClose?.();
+  }
   const [error, setError] = useState("");
   const [saving, startSaving] = useTransition();
   const [form] = Form.useForm();
   const { message } = App.useApp();
-  const stage = Form.useWatch("stage", form) || task?.stage || "translation";
+  const stage = Form.useWatch("stage", form) || task?.stage || selection?.stage || "translation";
   const startValue = Form.useWatch("start", form);
   const endValue = Form.useWatch("end", form);
   const startMs = stage === "encoding" ? 0 : startValue;
@@ -57,13 +61,13 @@ export default function JoinProjectDialog({ project, onSave, task = null }) {
                 ? { userId: values.userId || null }
                 : {}),
             }
-          : { projectId: project.id, stage: values.stage, startMs, endMs };
+          : { projectId: project.id, stage: selection?.stage || values.stage, startMs, endMs };
         const result = await onSave(input);
         if (result.error) {
           setError(result.error);
           return;
         }
-        setOpen(false);
+        close();
         message.success(
           task ? "任务已更新。" : "已参与项目，可在我的任务中跟进。",
         );
@@ -74,7 +78,7 @@ export default function JoinProjectDialog({ project, onSave, task = null }) {
   }
   return (
     <>
-      <Button
+      {!selection && <Button
         onClick={() => {
           setError("");
           setOpen(true);
@@ -82,13 +86,13 @@ export default function JoinProjectDialog({ project, onSave, task = null }) {
         disabled={!task && !project.permissions.canJoin}
       >
         {task ? "调整任务" : "参与项目"}
-      </Button>
+      </Button>}
       <Modal
         title={task ? "调整任务" : `参与项目 · ${project.title}`}
         open={open}
         footer={null}
         destroyOnHidden
-        onCancel={() => !saving && setOpen(false)}
+        onCancel={() => !saving && close()}
         closable={!saving}
         keyboard={!saving}
         mask={{ closable: !saving }}
@@ -98,23 +102,22 @@ export default function JoinProjectDialog({ project, onSave, task = null }) {
           form={form}
           layout="vertical"
           preserve={false}
-          clearOnDestroy
           disabled={saving}
           onFinish={submit}
           initialValues={{
-            stage: task?.stage || "translation",
-            start: task?.startMs ?? 0,
-            end: task?.endMs ?? project.durationMs,
+            stage: task?.stage || selection?.stage || "translation",
+            start: task?.startMs ?? selection?.startMs ?? 0,
+            end: task?.endMs ?? selection?.endMs ?? project.durationMs,
             userId: task?.userId || "",
           }}
         >
           <p>视频总时长：{formatTimecode(project.durationMs)}</p>
-          <Form.Item name="stage" label="负责工序">
+          {selection ? <p>处理阶段：{stageNames[selection.stage]}</p> : <Form.Item name="stage" label="负责工序">
             <Select
               disabled={!!task}
               options={pipeline.map(([value, label]) => ({ value, label }))}
             />
-          </Form.Item>
+          </Form.Item>}
           {stage === "encoding" ? (
             <p className="workflow-notice">
               压制负责整集：{formatTimecode(0)} —{" "}
@@ -195,7 +198,7 @@ export default function JoinProjectDialog({ project, onSave, task = null }) {
             </p>
           ) : null}
           <div className="modal-actions">
-            <Button disabled={saving} onClick={() => setOpen(false)}>
+            <Button disabled={saving} onClick={close}>
               取消
             </Button>
             <Button type="primary" htmlType="submit" loading={saving}>

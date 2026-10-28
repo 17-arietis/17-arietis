@@ -1,3 +1,4 @@
+import "./project-detail.css";
 import Link from "next/link";
 import {
   formatTimecode,
@@ -81,6 +82,7 @@ export default function ProjectDetail({
       </section>
       <ProjectTaskList
         project={project}
+        onJoin={onJoin}
         onStatus={onStatus}
         onSaveTask={onSaveTask}
       />
