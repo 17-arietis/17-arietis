@@ -1,4 +1,10 @@
-import { fail } from "./errors.js";
+export class RolePermissionError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = "RolePermissionError";
+    this.status = status;
+  }
+}
 
 export const roleOrder = { guest: 0, user: 1, member: 2, admin: 3 };
 export const roles = Object.keys(roleOrder);
@@ -11,9 +17,11 @@ export function hasRole(user, minimum) {
   );
 }
 
-export function requireRole(user, minimum) {
-  if (!user) throw fail(401, "请先登录");
-  if (!hasRole(user, minimum)) throw fail(403, "当前账号没有访问权限");
+export function requireRole(user, minimum, { raiseOnPermissions = true } = {}) {
+  if (hasRole(user, minimum)) return true;
+  if (!raiseOnPermissions) return false;
+  if (!user) throw new RolePermissionError(401, "请先登录");
+  throw new RolePermissionError(403, "当前账号没有访问权限");
 }
 
 export const roleNames = {
@@ -22,4 +30,7 @@ export const roleNames = {
   member: "字幕组成员",
   admin: "管理员",
 };
-export const roleOptions = roles.map((value) => ({ value, label: roleNames[value] }));
+export const roleOptions = roles.map((value) => ({
+  value,
+  label: roleNames[value],
+}));

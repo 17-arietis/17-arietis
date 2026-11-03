@@ -1,3 +1,4 @@
+import { hasRole } from "@/lib/roles.js";
 import { pipeline, projectWorkComplete } from "../../lib/workflow.js";
 import { taskDto, taskSummary } from "./tasks.js";
 
@@ -37,7 +38,7 @@ export function projectDto(row, user = null, permissions = {}) {
       canEdit: !!permissions.canEdit,
       canJoin:
         !!user &&
-        ["member", "admin"].includes(user.role) &&
+        hasRole(user, "member") &&
         row.status === "in_progress" &&
         !!row.durationMs,
     },

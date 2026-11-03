@@ -30,7 +30,6 @@ export default async function Page({ searchParams }) {
         <div>
           <p className="eyebrow">OUR SERIES COLLECTION</p>
           <h1>系列</h1>
-          <p className="heading-description">按系列慢慢看，找到你喜欢的故事。</p>
         </div>
         {canEdit ? <div className="page-heading-right"><ResourceEditor kind="series" onSave={saveSeries} triggerLabel="＋ 新建系列" /></div> : null}
       </div>

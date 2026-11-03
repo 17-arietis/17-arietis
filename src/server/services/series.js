@@ -14,8 +14,8 @@ import {
 
 const seriesInclude = { videos: { select: { publishedAt: true } } };
 
-export async function listSeries(user) {
-  requireRole(user, "user");
+export async function listSeries(user, { raiseOnPermissions = true } = {}) {
+  if (!requireRole(user, "user", { raiseOnPermissions })) return [];
   return (
     await getPrisma().series.findMany({
       orderBy: [{ sortOrder: "asc" }, { updatedAt: "desc" }, { id: "asc" }],

@@ -120,6 +120,7 @@ export function VideoFields({ form, change, series }) {
       </label>
       <Poster form={form} change={change} />
       <Tags form={form} change={change} />
+      {form.canEditSource !== false ? <>
       <label>
         本站视频文件路径
         <input
@@ -140,6 +141,7 @@ export function VideoFields({ form, change, series }) {
         />
         <small>播放器字幕使用 WebVTT（.vtt）格式。</small>
       </label>
+      </> : <p>如需更换视频，请返回压制任务上传新版本。</p>}
       <label>
         外部观看链接
         <input

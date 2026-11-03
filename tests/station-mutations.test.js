@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
+import { requireRole, RolePermissionError } from "../src/lib/roles.js";
 
 test("domain services enforce roles without HTTP, validate writes and revoke JWTs after role changes", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "arietis-station-"));
@@ -68,6 +69,37 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
       await assert.rejects(run(null), { status: 401 });
       await assert.rejects(run(guest), { status: 403 });
     }
+    for (const [actor, status, message] of [
+      [null, 401, "请先登录"],
+      [guest, 403, "当前账号没有访问权限"],
+    ]) {
+      assert.throws(() => requireRole(actor, "user"), (error) =>
+        error instanceof RolePermissionError && error.status === status && error.message === message);
+      assert.throws(() => requireRole(actor, "user", { raiseOnPermissions: true }), RolePermissionError);
+      assert.equal(requireRole(actor, "user", { raiseOnPermissions: false }), false);
+      await assert.rejects(listSeries(actor), RolePermissionError);
+      await assert.rejects(listSeries(actor, { raiseOnPermissions: true }), RolePermissionError);
+    }
+    for (const actor of [user, member, admin]) {
+      assert.equal(requireRole(actor, "user"), true);
+      assert.equal(requireRole(actor, "user", { raiseOnPermissions: false }), true);
+    }
+    assert.equal(requireRole(user, "member", { raiseOnPermissions: false }), false);
+    const queryError = new Error("series query failed");
+    const originalSeriesQuery = db.series.findMany;
+    let seriesQueryCalls = 0;
+    db.series.findMany = async () => {
+      seriesQueryCalls++;
+      throw queryError;
+    };
+    try {
+      for (const actor of [null, guest])
+        assert.deepEqual(await listSeries(actor, { raiseOnPermissions: false }), []);
+      assert.equal(seriesQueryCalls, 0);
+      await assert.rejects(listSeries(user, { raiseOnPermissions: false }), (error) => error === queryError);
+    } finally {
+      db.series.findMany = originalSeriesQuery;
+    }
     await assert.rejects(listProjects(user), { status: 403 });
     await assert.rejects(listUsers(member), { status: 403 });
     await assert.rejects(playVideo(null, "missing"), { status: 401 });
@@ -106,6 +138,10 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     const series = await createSeries(admin, { name: "新系列", tags: ["访谈"] });
     assert.equal(series.name, "新系列");
     assert.deepEqual(series.tags, ["访谈"]);
+    for (const actor of [user, member, admin]) {
+      for (const options of [undefined, { raiseOnPermissions: false }])
+        assert.ok((await listSeries(actor, options)).some((item) => item.id === series.id));
+    }
     assert.equal((await updateSeries(admin, series.id, { description: "简介" })).name, "新系列");
     await assert.rejects(createVideo(admin, {
       title: "错误系列", seriesId: "missing",

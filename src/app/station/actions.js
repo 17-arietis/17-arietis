@@ -16,6 +16,8 @@ import {
 } from "../../server/services/tasks.js";
 import { changeUserRole } from "../../server/services/users.js";
 import { publicError } from "../../lib/errors.js";
+import { prepareUpload, completeTaskTextUpload, completeTaskVideoUpload, downloadTaskFile } from "../../server/services/task-files.js";
+
 
 async function mutate(operation) {
   try {
@@ -64,6 +66,38 @@ export async function saveTask(input) {
 
 export async function setTaskStatus(input) {
   return mutate((user) => changeTaskStatus(user, input?.taskId, input));
+}
+
+export async function beginTaskUpload(taskId, input) {
+  try { return await prepareTaskUpload(await getCurrentUser(), taskId, input); }
+  catch (error) { return { error: publicError(error).message }; }
+}
+
+export async function finishTaskUpload(ticket) {
+  return mutate((user) => completeTaskUpload(user, ticket));
+}
+
+export async function beginTaskTextUpload(taskId, input) {
+  try { return await prepareUpload(await getCurrentUser(), taskId, input, "text"); }
+  catch (error) { return { error: publicError(error).message }; }
+}
+
+export async function finishTaskTextUpload(ticket) {
+  return mutate((user) => completeTaskTextUpload(user, ticket));
+}
+
+export async function beginTaskVideoUpload(taskId, input) {
+  try { return await prepareUpload(await getCurrentUser(), taskId, input, "video"); }
+  catch (error) { return { error: publicError(error).message }; }
+}
+
+export async function finishTaskVideoUpload(ticket) {
+  return mutate((user) => completeTaskVideoUpload(user, ticket));
+}
+
+export async function getTaskDownload(fileId) {
+  try { return await downloadTaskFile(await getCurrentUser(), fileId); }
+  catch (error) { return { error: publicError(error).message }; }
 }
 
 export async function changeMemberRole(input) {

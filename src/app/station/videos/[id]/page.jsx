@@ -20,7 +20,7 @@ export default async function Page({ params }) {
     [detail, summary, series] = await Promise.all([
       getVideoPage(user, id),
       stationSummary(user),
-      user.role === "admin" ? listSeries(user) : [],
+      listSeries(user, { raiseOnPermissions: false }),
     ]);
   } catch (error) {
     if ([400, 404].includes(error.status)) notFound();
@@ -37,7 +37,7 @@ export default async function Page({ params }) {
       <VideoWatchPage
         key={detail.video.id}
         {...detail}
-        canEdit={user.role === "admin"}
+        canEdit={detail.canEdit}
         seriesOptions={series.map(({ id, name }) => ({ id, name }))}
         onSaveVideo={saveVideo}
       />

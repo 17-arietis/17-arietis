@@ -1,4 +1,4 @@
-import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, GetObjectCommand, PutObjectCommand, HeadObjectCommand, CopyObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { fail } from "../lib/errors.js";
 
@@ -22,7 +22,7 @@ export function s3StorageConfig(env = process.env) {
   return { endpoint, accessKeyId, secretAccessKey, bucket };
 }
 
-export async function getS3SignedObjectUrl(key) {
+function storage() {
   const config = s3StorageConfig();
   const signature = JSON.stringify(config);
   if (cachedStorage?.signature !== signature) {
@@ -30,6 +30,7 @@ export async function getS3SignedObjectUrl(key) {
       endpoint: config.endpoint,
       region: "auto",
       forcePathStyle: true,
+      requestChecksumCalculation: "WHEN_REQUIRED",
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
@@ -40,8 +41,29 @@ export async function getS3SignedObjectUrl(key) {
     cachedStorage?.client.destroy();
     cachedStorage = { signature, client, bucket: config.bucket };
   }
-  const { client, bucket } = cachedStorage;
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+  return cachedStorage;
+}
+
+export async function getS3SignedObjectUrl(key, filename) {
+  const { client, bucket } = storage();
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key,
+    ...(filename ? { ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}` } : {}),
+  }), {
     expiresIn: playbackExpiresIn,
   });
+}
+
+export async function signTaskUpload(key, size, contentType) {
+  const { client, bucket } = storage();
+  return getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentLength: size, ContentType: contentType }), { expiresIn: 3600 });
+}
+
+export async function finalizeTaskUpload(source, key, size) {
+  const { client, bucket } = storage();
+  const object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: source }));
+  if (object.ContentLength !== size) throw fail(400, "文件大小不符，请重新上传");
+  await client.send(new CopyObjectCommand({ Bucket: bucket, Key: key,
+    CopySource: `${bucket}/${source.split('/').map(encodeURIComponent).join('/')}`,
+    CopySourceIfMatch: object.ETag,
+  }));
 }

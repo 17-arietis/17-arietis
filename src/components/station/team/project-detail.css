@@ -23,3 +23,11 @@
 .project-time-cursor { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed #39755d; z-index: 4; pointer-events: none; }
 .project-time-cursor span { position: absolute; right: 8px; bottom: 6px; padding: 4px 8px; border-radius: 5px; background: #314f3e; color: #fff; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px #314f3e26; }
 .project-time-cursor span.is-below { bottom: auto; top: 6px; }
+.task-files { margin: 20px 0; padding: 16px; border: 1px solid var(--border, #d9d9d9); border-radius: 12px; }
+.task-files h3 { margin: 0 0 12px; }
+.task-files label { display: grid; gap: 8px; }
+.task-files input { max-width: 100%; }
+.task-files p { font-size: 13px; line-height: 1.7; }
+.task-files ul { list-style: none; padding: 0; }
+.task-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.task-files li button { white-space: normal; height: auto; overflow-wrap: anywhere; text-align: left; }

@@ -7,7 +7,8 @@ import zhCN from "antd/locale/zh_CN";
 import "../station-library.css";
 import "../portal.css";
 
-import { roleNames } from "@/lib/roles.js";
+import { hasRole, roleNames } from "@/lib/roles.js";
+
 const theme = {
   token: {
     colorPrimary: "#39755d",
@@ -31,7 +32,6 @@ export default function StationShell({
   children,
 }) {
   const [logoutState, logout, loggingOut] = useActionState(onLogout, null);
-  const member = ["member", "admin"].includes(user.role);
   const links = [
     {
       id: "overview",
@@ -46,7 +46,7 @@ export default function StationShell({
       path: "M3 4h18v16H3ZM10 8l6 4-6 4Z",
       count: summary.seriesCount,
     },
-    ...(member
+    ...(hasRole(user, "member")
       ? [
           {
             id: "projects",
@@ -57,7 +57,7 @@ export default function StationShell({
           },
         ]
       : []),
-    ...(user.role === "admin"
+    ...(hasRole(user, "admin")
       ? [
           {
             id: "users",
@@ -110,12 +110,6 @@ export default function StationShell({
               ))}
             </nav>
             <div className="station-sidebar-note">
-              <span>慢慢看，也慢慢做。</span>
-              <p>
-                在这里，把喜欢的故事
-                <br />
-                分享给更多人。
-              </p>
               <div aria-hidden="true">✳</div>
             </div>
             <div className="sidebar-bottom">

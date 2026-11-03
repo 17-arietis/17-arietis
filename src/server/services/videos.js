@@ -14,6 +14,14 @@ import {
   tagList,
 } from "../validation.js";
 
+export async function canEditVideo(user, video) {
+  if (user?.role === "admin") return true;
+  if (user?.role !== "member" || !video.objectKey) return false;
+  return !!(await getPrisma().taskFile.findFirst({ where: {
+    storageKey: video.objectKey, task: { stage: "encoding", userId: user.id },
+  }, select: { id: true } }));
+}
+
 export async function listVideos(user) {
   requireRole(user, "user");
   const toDto = user.role === "admin" ? adminVideoDto : videoDto;
@@ -38,8 +46,10 @@ export async function getVideoPage(user, id) {
     },
   });
   if (!row) throw fail(404, "作品不存在");
+  const canEdit = await canEditVideo(user, row);
   return {
-    video: (user.role === "admin" ? adminVideoDto : videoDto)(row),
+    canEdit,
+    video: { ...(canEdit ? adminVideoDto : videoDto)(row), ...(canEdit ? { canEditSource: user.role === "admin" } : {}) },
     series: row.series
       ? {
           id: row.series.id,
@@ -64,12 +74,18 @@ export async function createVideo(user, body) {
 }
 
 export async function updateVideo(user, id, body) {
-  requireRole(user, "admin");
+  requireRole(user, "member");
   objectInput(body);
   id = recordId(id);
   const db = getPrisma(),
     existing = await db.video.findUnique({ where: { id } });
-  if (!existing) throw fail(404, "作品不存在");
+  if (!existing) {
+    requireRole(user, "admin");
+    throw fail(404, "作品不存在");
+  }
+  if (!await canEditVideo(user, existing)) throw fail(403, "只能编辑自己负责压制的视频");
+  if (user.role !== "admin" && ["objectKey", "subtitleKey"].some((key) => body[key] !== undefined && body[key] !== existing[key]))
+    throw fail(403, "视频文件请在压制任务中上传，字幕文件绑定由管理员设置");
   const seriesId = await resolveSeriesId(body, existing.seriesId);
   const video = await db.video.update({
     where: { id },

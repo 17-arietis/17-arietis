@@ -16,7 +16,10 @@ const projectInclude = {
   creator: { select: { id: true, name: true } },
   tasks: {
     orderBy: [{ startMs: "asc" }, { id: "asc" }],
-    include: { assignee: { select: { id: true, name: true, role: true } } },
+    include: {
+      assignee: { select: { id: true, name: true, role: true } },
+      files: { orderBy: { version: "desc" } },
+    },
   },
 };
 
