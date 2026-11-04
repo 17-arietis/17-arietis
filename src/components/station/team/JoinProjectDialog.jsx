@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { App, Button, Form, Modal, Select } from "antd";
 import VideoTimeInput from "./VideoTimeInput.jsx";
+import { coverTimingTasks } from "@/lib/task-selection.js";
 import {
   pipeline,
   stageNames,
@@ -104,6 +105,17 @@ export default function JoinProjectDialog({ project, onSave, task = null, select
           preserve={false}
           disabled={saving}
           onFinish={submit}
+          onValuesChange={(_, values) => {
+            if ((selection?.stage || values.stage) !== "proofreading") return;
+            if (task && task.status !== "pending") return;
+            const range = coverTimingTasks(
+              { startMs: values.start, endMs: values.end },
+              project.taskRanges,
+            );
+            if (range.startMs !== values.start || range.endMs !== values.end) {
+              form.setFieldsValue({ start: range.startMs, end: range.endMs });
+            }
+          }}
           initialValues={{
             stage: task?.stage || selection?.stage || "translation",
             start: task?.startMs ?? selection?.startMs ?? 0,
@@ -112,6 +124,11 @@ export default function JoinProjectDialog({ project, onSave, task = null, select
           }}
         >
           <p>视频总时长：{formatTimecode(project.durationMs)}</p>
+          {stage === "proofreading" ? (
+            <p className="workflow-notice">
+              所选范围会自动覆盖相交的已认领时轴任务；未认领的区间可自由选择。
+            </p>
+          ) : null}
           {selection ? <p>处理阶段：{stageNames[selection.stage]}</p> : <Form.Item name="stage" label="负责工序">
             <Select
               disabled={!!task}

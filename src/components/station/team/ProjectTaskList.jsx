@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { App, Button, Checkbox, Modal } from "antd";
 import { pipeline, taskStatusNames, formatTimecode, hasRange } from "@/lib/workflow.js";
 import JoinProjectDialog from "./JoinProjectDialog.jsx";
+import { proofreadingDragRange } from "@/lib/task-selection.js";
 import TaskDependencies from "./TaskDependencies.jsx";
 import TaskFiles from "./TaskFiles.jsx";
 
@@ -157,6 +158,9 @@ export default function ProjectTaskList({ project, onStatus, onSaveTask, onJoin 
   }
   function minuteRange(anchorMs, currentMs, stage) {
     if (stage === 'encoding') return { startMs: 0, endMs: duration };
+    if (stage === 'proofreading') {
+      return proofreadingDragRange(anchorMs, currentMs, duration, project.taskRanges);
+    }
     const minute = 60_000;
     // Cover whole minutes; the final partial minute ends at the video boundary.
     const startMs = Math.min(
