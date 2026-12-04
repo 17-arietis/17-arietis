@@ -1,4 +1,4 @@
-import { hasRole } from "@/lib/roles.js";
+import { hasRole } from "../../lib/roles.js";
 import { taskReadiness, previousStage, overlaps } from "../../lib/workflow.js";
 
 export function taskSummary(task) {

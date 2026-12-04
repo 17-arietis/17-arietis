@@ -58,6 +58,40 @@ export async function signTaskUpload(key, size, contentType) {
   return getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentLength: size, ContentType: contentType }), { expiresIn: 3600 });
 }
 
+export async function readTaskSubtitle(key) {
+  const limit = 10 * 1024 ** 2;
+  const { client, bucket } = storage();
+  const object = await client.send(
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { abortSignal: AbortSignal.timeout(30000) },
+  );
+  const chunks = [];
+  let size = 0;
+  try {
+    if (object.ContentLength > limit) throw fail(400, "字幕文件超过 10 MiB");
+    if (!object.Body) throw fail(502, "无法读取字幕文件");
+    for await (const chunk of object.Body) {
+      size += chunk.length;
+      if (size > limit) throw fail(400, "字幕文件超过 10 MiB");
+      chunks.push(chunk);
+    }
+  } finally {
+    object.Body?.destroy?.();
+  }
+  const bytes = Buffer.concat(chunks);
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? "utf-16le"
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? "utf-16be"
+        : "utf-8";
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    throw fail(400, "字幕编码无法识别，请将 ASS 保存为 UTF-8 后重新上传");
+  }
+}
+
 export async function finalizeTaskUpload(source, key, size) {
   const { client, bucket } = storage();
   const object = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: source }));

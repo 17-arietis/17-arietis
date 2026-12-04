@@ -1,4 +1,4 @@
-import { hasRole } from "@/lib/roles.js";
+import { hasRole } from "../../lib/roles.js";
 import { pipeline, projectWorkComplete } from "../../lib/workflow.js";
 import { taskDto, taskSummary } from "./tasks.js";
 

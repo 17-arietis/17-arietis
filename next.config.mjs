@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  allowedDevOrigins: ["localhost"],
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,

@@ -16,6 +16,7 @@ import {
 } from "../../server/services/tasks.js";
 import { changeUserRole } from "../../server/services/users.js";
 import { publicError } from "../../lib/errors.js";
+import { subtitleDiff, subtitleDiffOptions } from "../../server/services/subtitle-diff.js";
 import { prepareUpload, completeTaskTextUpload, completeTaskVideoUpload, downloadTaskFile } from "../../server/services/task-files.js";
 
 
@@ -97,6 +98,16 @@ export async function finishTaskVideoUpload(ticket) {
 
 export async function getTaskDownload(fileId) {
   try { return await downloadTaskFile(await getCurrentUser(), fileId); }
+  catch (error) { return { error: publicError(error).message }; }
+}
+
+export async function getSubtitleDiffOptions(taskId) {
+  try { return await subtitleDiffOptions(await getCurrentUser(), taskId); }
+  catch (error) { return { error: publicError(error).message }; }
+}
+
+export async function getSubtitleDiff(taskId, beforeId, afterId) {
+  try { return await subtitleDiff(await getCurrentUser(), taskId, beforeId, afterId); }
   catch (error) { return { error: publicError(error).message }; }
 }
 

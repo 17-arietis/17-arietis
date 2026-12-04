@@ -2,6 +2,7 @@
 
 import { startTransition, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Button, Progress } from "antd";
 import {
   beginTaskTextUpload,
@@ -12,11 +13,14 @@ import {
 } from "@/app/station/actions.js";
 import { taskFileTypes, validateTaskFile } from "@/lib/task-files.js";
 
+const SubtitleDiff = dynamic(() => import("./SubtitleDiff.jsx"));
+
 export default function TaskFiles({ task, onBusy }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [diffOpen, setDiffOpen] = useState(false);
   const lock = useRef(false);
   const rule = taskFileTypes[task.stage];
   async function uploadText(file) {
@@ -89,6 +93,8 @@ export default function TaskFiles({ task, onBusy }) {
   return (
     <section className="task-files" aria-label="任务成果">
       <h3>任务成果 · {rule.label}</h3>
+      {task.stage === "proofreading" ? <Button onClick={() => setDiffOpen(true)} disabled={busy}>查看差异</Button> : null}
+      {diffOpen ? <SubtitleDiff task={task} onClose={() => setDiffOpen(false)} /> : null}
       {task.permissions.canUpload ? (
         <label>
           上传{rule.label}
