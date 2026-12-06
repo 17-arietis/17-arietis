@@ -8,12 +8,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createClient } from "@libsql/client";
 import { encode } from "next-auth/jwt";
+import { clearMailEnvironment } from "./mail-env.js";
 
 const directory = await mkdtemp(path.join(tmpdir(), "arietis-jwt-"));
 process.env.DATABASE_URL = pathToFileURL(path.join(directory, "test.sqlite")).href;
 process.env.NODE_ENV = "test";
 process.env.TURSO_AUTH_TOKEN = "";
-process.env.RESEND_API_KEY = "";
+clearMailEnvironment();
 process.env.ADMIN_EMAIL = "";
 process.env.APP_ORIGIN = "";
 process.env.AUTH_SECRET = "isolated-jwt-tests-with-at-least-32-characters";

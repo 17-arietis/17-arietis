@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
+import { clearMailEnvironment } from "./mail-env.js";
 const directory = await mkdtemp(path.join(tmpdir(), "arietis-test-"));
 process.env.DATABASE_URL = pathToFileURL(
   path.join(directory, "test.sqlite"),
@@ -12,9 +13,7 @@ process.env.DATABASE_URL = pathToFileURL(
 process.env.NODE_ENV = "test";
 process.env.TURSO_AUTH_TOKEN = "";
 delete process.env.VERCEL;
-// Prisma can load .env while creating the client. Explicit empty values keep
-// these tests isolated from real mail credentials and production settings.
-process.env.RESEND_API_KEY = "";
+clearMailEnvironment();
 process.env.ADMIN_EMAIL = "";
 process.env.APP_ORIGIN = "";
 process.env.AUTH_SECRET = "test-only-auth-secret-with-at-least-32-characters";
@@ -201,16 +200,9 @@ test("email registration, sessions and server-side role boundaries", async () =>
 });
 test("Resend SDK uses server configuration and cleans up rejected verification emails", async (t) => {
   const { getPrisma } = await import("../src/server/db/client.js");
-  const previousKey = process.env.RESEND_API_KEY,
-    previousFrom = process.env.MAIL_FROM;
   process.env.RESEND_API_KEY = "re_test_key";
   process.env.MAIL_FROM = "17 Arietis <verify@example.invalid>";
-  t.after(() => {
-    if (previousKey === undefined) delete process.env.RESEND_API_KEY;
-    else process.env.RESEND_API_KEY = previousKey;
-    if (previousFrom === undefined) delete process.env.MAIL_FROM;
-    else process.env.MAIL_FROM = previousFrom;
-  });
+  t.after(clearMailEnvironment);
   let rejected = false,
     lastEmail,
     calls = 0;
@@ -286,6 +278,63 @@ test("Resend SDK uses server configuration and cleans up rejected verification e
     }),
     0,
   );
+});
+
+test("SMTP registration uses the selected adapter and clears rejected challenges", async (t) => {
+  const { getPrisma } = await import("../src/server/db/client.js");
+  const { default: nodemailer } = await import("nodemailer");
+  Object.assign(process.env, {
+    MAIL_PROVIDER: "smtp",
+    MAIL_FROM: "17 Arietis <verify@example.invalid>",
+    RESEND_API_KEY: "re_unused_key",
+    SMTP_HOST: "smtp.example.invalid",
+    SMTP_PORT: "587",
+    SMTP_TLS_MODE: "starttls",
+    SMTP_USER: "verify@example.invalid",
+    SMTP_PASS: "smtp-app-password",
+  });
+  t.after(clearMailEnvironment);
+  const resend = t.mock.method(globalThis, "fetch", () => assert.fail("Unexpected Resend request"));
+  let lastEmail;
+  const transport = t.mock.method(nodemailer, "createTransport", (options) => {
+    assert.equal(options.host, "smtp.example.invalid");
+    assert.equal(options.port, 587);
+    assert.equal(options.secure, false);
+    assert.equal(options.requireTLS, true);
+    assert.deepEqual(options.auth, { user: "verify@example.invalid", pass: "smtp-app-password" });
+    return {
+      async sendMail(message) {
+        lastEmail = message;
+        return { accepted: message.to.includes("smtp-rejected@example.com") ? [] : message.to };
+      },
+    };
+  });
+  const visitor = client();
+  await visitor("/api/gate/unlock", { starId: "17-ari" });
+  const registration = {
+    name: "SMTP 测试",
+    email: "smtp-mail@example.com",
+    password: "LongPassword123",
+  };
+  const challenge = await visitor("/api/auth/register", registration);
+  assert.equal(challenge.status, 200);
+  assert.equal(Object.hasOwn(challenge.data, "developmentCode"), false);
+  assert.equal(lastEmail.from, process.env.MAIL_FROM);
+  assert.deepEqual(lastEmail.to, [registration.email]);
+  const code = lastEmail.text.match(/\d{6}/)[0];
+  assert.ok(lastEmail.html.includes(code));
+  const verified = await visitor.signIn("verification", { challengeId: challenge.data.challengeId, code });
+  assert.equal(verified.status, 200);
+
+  const retry = client();
+  await retry("/api/gate/unlock", { starId: "17-ari" });
+  const email = "smtp-rejected@example.com";
+  const failure = await retry("/api/auth/register", { ...registration, email });
+  assert.equal(failure.status, 503);
+  assert.equal(Object.hasOwn(failure.data, "developmentCode"), false);
+  assert.equal(await getPrisma().challenge.count({ where: { email } }), 0);
+  assert.equal(transport.mock.callCount(), 2);
+  assert.equal(resend.mock.callCount(), 0);
 });
 
 test("flattened video columns and reduced series metadata round-trip with private paths protected", async () => {

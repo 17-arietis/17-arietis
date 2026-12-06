@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { requireRole, RolePermissionError } from "../src/lib/roles.js";
+import { clearMailEnvironment } from "./mail-env.js";
 
 test("domain services enforce roles without HTTP, validate writes and revoke JWTs after role changes", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "arietis-station-"));
@@ -14,7 +15,7 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
   ).href;
   process.env.NODE_ENV = "test";
   process.env.TURSO_AUTH_TOKEN = "";
-  process.env.RESEND_API_KEY = "";
+  clearMailEnvironment();
   process.env.ADMIN_EMAIL = "";
   process.env.APP_ORIGIN = "";
   delete process.env.VERCEL;

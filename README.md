@@ -15,7 +15,7 @@ npm run dev
 
 打开 http://127.0.0.1:3000 。首次进入为可拖拽星空，默认开启全天 88 个星座连线，目标为白羊座 η Ari / 17 Arietis。选中该星后可以注册；老用户使用快捷登录。快捷登录窗口始终只提供已有账号登录，即使曾经解锁，也不出现注册链接或注册提示。开发模式的角色预览按钮仅出现在选星解锁后的注册窗口；示例作品没有虚构的视频文件，会提示管理员配置 R2。示例数据仅在点击本地功能预览时写入。
 
-本地无需云服务：示例配置为 `DATABASE_URL="file:./.local/arietis.sqlite"`，路径相对于项目根目录，也支持绝对文件路径。先执行迁移创建数据库结构；已有本地数据采用兼容的初始迁移保留。未配置邮件服务时，注册窗口展示开发验证码。配置 `RESEND_API_KEY` 后本地也会真实发送邮件。生产环境不提供演示登录、不显示验证码。
+本地无需云服务：示例配置为 `DATABASE_URL="file:./.local/arietis.sqlite"`，路径相对于项目根目录，也支持绝对文件路径。先执行迁移创建数据库结构；已有本地数据采用兼容的初始迁移保留。未配置邮件服务时，注册窗口展示开发验证码。配置 Resend 或 SMTP 后，本地也会真实发送邮件。生产环境不提供演示登录、不显示验证码。
 
 ```sh
 npm test
@@ -80,18 +80,33 @@ npm run user -- --help
 
 ## 邮件注册
 
-找到星空入口后提交邮箱、昵称和密码，服务端生成 6 位验证码并通过 Resend SDK 发送。验证码 10 分钟内有效、最多尝试 5 次；验证成功后创建账号并登录。验证码和密码均以哈希保存。邮件发送失败时删除本次待验证记录，返回可重试的错误。
+找到星空入口后提交邮箱、昵称和密码，服务端生成 6 位验证码，通过所选的 Resend API 或 SMTP 发送。验证码 10 分钟内有效、最多尝试 5 次，验证成功后创建账号并登录。验证码和密码均以哈希保存。邮件发送失败时删除本次待验证记录，返回可重试的错误。
 
-在项目根目录 `.env` 中填写：
+使用 Resend 时，在项目根目录的 `.env` 中填写以下配置。
 
 ```dotenv
+MAIL_PROVIDER=resend
 RESEND_API_KEY=re_your_real_key
 MAIL_FROM="17 Arietis <hello@your-verified-domain.com>"
 ```
 
-Next.js 自动把 `.env` 加载到服务端 `process.env`；API key 不写入代码，也不使用 `NEXT_PUBLIC_` 前缀。填入配置后重启本地开发服务。Vercel 使用项目环境变量配置同名值并重新部署。
+已有部署只配置了 `RESEND_API_KEY` 和 `MAIL_FROM` 时，仍会使用 Resend。面向其他用户发信时，用已在 Resend 验证的域名设置发件人。[Resend 测试域名限制](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
 
-本地未填写 key 时继续显示开发验证码，不发送邮件；配置 key 后改为真实邮件验证，页面不再显示验证码。`onboarding@resend.dev` 仅能发送测试邮件到 Resend 账号邮箱；面向其他用户注册，需要验证自己的发信域名并更新 `MAIL_FROM`。[Resend 测试域名限制](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
+使用第三方 SMTP 时，按服务商提供的信息填写以下配置。
+
+```dotenv
+MAIL_PROVIDER=smtp
+MAIL_FROM="17 Arietis <verify@example.com>"
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_TLS_MODE=starttls
+SMTP_USER=verify@example.com
+SMTP_PASS="your-app-password"
+```
+
+`SMTP_TLS_MODE` 支持 `starttls` 和 `implicit`，常用端口分别为 587 和 465。使用服务商允许的发件地址，并按要求填写 SMTP 密码、应用专用密码或授权码。[Nodemailer SMTP 配置](https://nodemailer.com/smtp)
+
+本地未选择服务且未填写发送凭证时，注册窗口会显示开发验证码。选择服务后，配置缺失或发送失败会返回 `503`。生产环境要求配置邮件服务。凭证通过本地 `.env` 或 Vercel 的同名服务端环境变量设置，避免使用 `NEXT_PUBLIC_` 前缀。配置后重启本地开发服务，或重新部署 Vercel 项目。
 
 ## 调整 favicon 星点和罗盘大小
 
@@ -119,7 +134,7 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `src/server/dto/`：纯数据映射，按字段白名单生成输出、序列化日期和计算展示统计，不访问数据库或执行鉴权。视频服务根据权限选择普通展示或管理员编辑 DTO。测试辅助 CLI 继续直接通过 Prisma 管理数据库条目，仅复用用户 DTO 格式化输出。
 - `src/server/http.js`：请求格式、来源检查、HTTP 响应和自有入口 Cookie；不手工解析 JWT，不配置业务角色。业务函数返回数据，路由负责 HTTP 状态码，Actions 负责表单反馈与页面刷新。
 - `src/server/db/client.js` / `db/config.js`：Prisma 单例与数据库地址解析，供网站、CLI 和迁移工具共用；`config.js` 保存应用运行配置，`security.js` 提供 `sha256Hex`、`generateRandomSecret`、`hashPassword` 和 `verifyPassword`。
-- `src/server/station.js`：首页摘要；`mail.js` / `storage.js`：外部邮件和对象存储；`validation.js`：通用服务端输入校验。
+- `src/server/station.js`：首页摘要；`mail/mail.js` / `storage.js`：外部邮件和对象存储；`validation.js`：通用服务端输入校验。
 - `src/lib/`：环境无关的纯函数与共享定义，包括 `catalogue.js`、`roles.js`（角色定义、比较与权限断言）、`workflow.js` 和 `errors.js`，不能依赖服务端模块或读取环境变量。
 - `prisma/schema.prisma` / `prisma/migrations`：数据模型与版本化迁移；`scripts/migrate-db.mjs` 应用迁移。
 - `src/astro`、`public/data`：复用的真实星表、连线定义和轨道算法。
@@ -160,8 +175,12 @@ Video 已展开为独立列：id、title、series_id、episode、duration、obje
 | `AUTH_SECRET`          | 至少 32 个字符的随机密钥，用于 Auth.js 加密 JWT；各实例保持一致 |
 | `SESSION_SECRET`       | 至少 32 字节随机密钥，用于签名入口 cookie                     |
 | `ADMIN_EMAIL`          | 初始管理员邮箱，必须实际验证所有权                            |
+| `MAIL_PROVIDER`        | `resend` 或 `smtp`，决定注册验证码的发送方式                   |
+| `MAIL_FROM`            | 所选服务允许使用的发件人                                      |
 | `RESEND_API_KEY`       | Resend 邮件 API key                                           |
-| `MAIL_FROM`            | 已在 Resend 验证域名的发件人                                  |
+| `SMTP_HOST`、`SMTP_PORT` | SMTP 服务器主机名和端口                                      |
+| `SMTP_TLS_MODE`        | `starttls` 或 `implicit`                                      |
+| `SMTP_USER`、`SMTP_PASS` | SMTP 账号和密码或应用授权码                                  |
 | `S3_ENDPOINT`          | S3 兼容存储的完整 HTTPS 端点                                   |
 | `S3_ACCESS_KEY_ID`     | 访问密钥 ID                                                   |
 | `S3_SECRET_ACCESS_KEY` | 访问密钥                                                      |

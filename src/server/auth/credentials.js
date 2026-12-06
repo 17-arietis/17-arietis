@@ -7,7 +7,8 @@ import { fail } from "../../lib/errors.js";
 import { limit } from "./rate-limit.js";
 import { validGate } from "./gate.js";
 import { emailField, field, objectInput } from "../validation.js";
-import { sendVerificationEmail } from "../mail.js";
+import { sendVerificationEmail } from "../mail/mail.js";
+import { mailConfig } from "../mail/config.js";
 
 export async function register(body, gate, address) {
   if (!validGate(gate)) throw fail(403, "请先在星空中找到入口");
@@ -36,9 +37,11 @@ export async function register(body, gate, address) {
       expires: BigInt(Date.now() + 600000),
     },
   });
+  let config;
   try {
-    if (process.env.RESEND_API_KEY) {
-      await sendVerificationEmail(email, code);
+    config = mailConfig();
+    if (config) {
+      await sendVerificationEmail(email, code, config);
     } else if (production) throw new Error("Mail not configured");
   } catch {
     await db.challenge.deleteMany({ where: { id } });
@@ -46,9 +49,7 @@ export async function register(body, gate, address) {
   }
   return {
     challengeId: id,
-    ...(!production && !process.env.RESEND_API_KEY
-      ? { developmentCode: code }
-      : {}),
+    ...(!production && !config ? { developmentCode: code } : {}),
     message: "验证码已发送，10 分钟内有效",
   };
 }
