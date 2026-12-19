@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { getPrisma } from "../db/client.js";
 import { fail } from "../../lib/errors.js";
 import { requireRole } from "../../lib/roles.js";
+import { posterFields } from "./posters.js";
 import {
   objectInput,
   recordId,
   field,
   removedFields,
-  assetUrl,
   tagList,
 } from "../validation.js";
 
@@ -24,26 +24,30 @@ export async function listSeries(user, { raiseOnPermissions = true } = {}) {
   ).map(seriesDto);
 }
 
-export async function createSeries(user, body) {
+export async function createSeries(user, body, posterTicket = null) {
   requireRole(user, "admin");
   objectInput(body);
+  const data = seriesFields(body);
+  const cover = await posterFields(user, "series", body, posterTicket);
   const record = await getPrisma().series.create({
-    data: { id: randomUUID(), ...seriesFields(body) },
+    data: { id: randomUUID(), ...data, ...cover },
     include: seriesInclude,
   });
   return seriesDto(record);
 }
 
-export async function updateSeries(user, id, body) {
+export async function updateSeries(user, id, body, posterTicket = null) {
   requireRole(user, "admin");
   objectInput(body);
   id = recordId(id);
   const db = getPrisma();
   const existing = await db.series.findUnique({ where: { id } });
   if (!existing) throw fail(404, "系列不存在");
+  const data = seriesFields(body, existing);
+  const cover = await posterFields(user, "series", body, posterTicket, existing);
   const record = await db.series.update({
     where: { id },
-    data: seriesFields(body, existing),
+    data: { ...data, ...cover },
     include: seriesInclude,
   });
   return seriesDto(record);
@@ -52,16 +56,15 @@ export async function updateSeries(user, id, body) {
 function seriesFields(body, existing = {}) {
   removedFields(body, ["subtitle", "cadence", "featured", "status"]);
   const series = { ...existing };
-  for (const key of ["name", "description", "poster", "category"])
+  for (const key of ["name", "description", "category"])
     if (body[key] !== undefined)
       series[key] = field(
         body,
         key,
-        key === "description" ? 3000 : key === "poster" ? 2000 : 200,
+        key === "description" ? 3000 : 200,
         key === "name",
       );
   if (!series.name) throw fail(400, "请填写系列名称");
-  assetUrl(series.poster);
   if (body.sortOrder !== undefined) {
     if (!Number.isInteger(body.sortOrder) || Math.abs(body.sortOrder) > 100000)
       throw fail(400, "排序值须为 -100000 至 100000 的整数");
@@ -72,7 +75,6 @@ function seriesFields(body, existing = {}) {
   return {
     name: series.name,
     description: series.description || "",
-    poster: series.poster || "",
     category: series.category || "",
     sortOrder: series.sortOrder ?? 0,
     tags: series.tags || "[]",

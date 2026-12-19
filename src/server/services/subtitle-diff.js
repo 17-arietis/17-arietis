@@ -4,7 +4,7 @@ import { fail } from "../../lib/errors.js";
 import { integerId } from "../validation.js";
 import { hasRange, overlaps } from "../../lib/workflow.js";
 import { compareAss, parseAss } from "../../lib/ass-diff.js";
-import { readTaskSubtitle } from "../storage.js";
+import { readTaskText } from "./task-file-content.js";
 
 async function context(user, taskId) {
   requireRole(user, "member");
@@ -69,8 +69,8 @@ export async function subtitleDiff(user, taskId, beforeId, afterId) {
     endMs: Math.min(Number(task.endMs), Number(before.task.endMs)),
   };
   const texts = await Promise.all([
-    readTaskSubtitle(before.file.storageKey),
-    readTaskSubtitle(after.file.storageKey),
+    readTaskText(before.file.storageKey),
+    readTaskText(after.file.storageKey),
   ]);
   const parsed = texts.map(parseAss);
   // Align before clipping so a timing adjustment across a task boundary remains a timing change.

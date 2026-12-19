@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
+import { Readable } from "node:stream";
+import { S3Client } from "@aws-sdk/client-s3";
 import { requireRole, RolePermissionError } from "../src/lib/roles.js";
 import { clearMailEnvironment } from "./mail-env.js";
 
-test("domain services enforce roles without HTTP, validate writes and revoke JWTs after role changes", async () => {
+test("domain services enforce roles without HTTP, validate writes and revoke JWTs after role changes", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "arietis-station-"));
   process.env.DATABASE_URL = pathToFileURL(
     path.join(directory, "test.sqlite"),
@@ -178,6 +180,52 @@ test("domain services enforce roles without HTTP, validate writes and revoke JWT
     const standaloneWatch = await getVideoPage(user, standalone.id);
     assert.equal(standaloneWatch.series, null);
     assert.deepEqual(standaloneWatch.episodes.map((item) => item.id), [standalone.id]);
+
+    Object.assign(process.env, {
+      S3_ENDPOINT: "https://s3.example.com",
+      S3_ACCESS_KEY_ID: "test-access-key",
+      S3_SECRET_ACCESS_KEY: "test-secret-key",
+      S3_BUCKET: "private-test",
+    });
+    const { preparePosterUpload } = await import("../src/server/services/posters.js");
+    const png = Buffer.from("89504e470d0a1a0a00000000", "hex");
+    let image = png;
+    let imageSize = png.length;
+    const uploads = t.mock.method(S3Client.prototype, "send", async (command) => {
+      if (command.constructor.name === "HeadObjectCommand")
+        return { ContentLength: imageSize, ContentType: "image/png" };
+      assert.equal(command.constructor.name, "GetObjectCommand");
+      assert.equal(command.input.Range, "bytes=0-11");
+      return { Body: Readable.from([image]) };
+    });
+    const input = { name: "cover.png", type: "image/png", size: png.length };
+    await assert.rejects(preparePosterUpload(member, { resource: "video", id: video.id }, input), { status: 403 });
+    await assert.rejects(preparePosterUpload(admin, { resource: "series" }, { ...input, size: 3 * 1024 ** 2 }), { status: 400 });
+    const cover = await preparePosterUpload(admin, { resource: "video", id: video.id }, input);
+    assert.ok(new URL(cover.url).pathname.startsWith("/private-test/covers/"));
+    assert.ok(new URL(cover.url).searchParams.get("X-Amz-SignedHeaders").includes("if-none-match"));
+    await assert.rejects(updateVideo(member, video.id, {}, cover.ticket), { status: 403 });
+    await assert.rejects(updateVideo(admin, video.id, {}, cover.ticket + "x"), { status: 400 });
+    await assert.rejects(createSeries(admin, { name: "错误资源" }, cover.ticket), { status: 400 });
+    assert.equal(uploads.mock.callCount(), 0);
+    imageSize = 1;
+    await assert.rejects(updateVideo(admin, video.id, {}, cover.ticket), { status: 400 });
+    imageSize = png.length;
+    image = Buffer.from("invalid image");
+    await assert.rejects(updateVideo(admin, video.id, {}, cover.ticket), { status: 400 });
+    assert.equal((await db.video.findUnique({ where: { id: video.id } })).poster, "");
+    image = png;
+    const updatedVideo = await updateVideo(admin, video.id, {}, cover.ticket);
+    assert.equal(new URL(cover.url).pathname, "/private-test" + updatedVideo.poster);
+    await assert.rejects(updateVideo(admin, earlier.id, { poster: updatedVideo.poster }), { status: 400 });
+    await assert.rejects(updateVideo(admin, earlier.id, {}, cover.ticket), { status: 400 });
+    assert.equal((await updateVideo(admin, video.id, { poster: updatedVideo.poster })).poster, updatedVideo.poster);
+    assert.equal((await updateVideo(admin, video.id, {}, cover.ticket)).poster, updatedVideo.poster);
+    const seriesCover = await preparePosterUpload(admin, { resource: "series" }, input);
+    const newSeries = await createSeries(admin, { name: "带封面的系列" }, seriesCover.ticket);
+    assert.equal(new URL(seriesCover.url).pathname, "/private-test" + newSeries.poster);
+    assert.equal((await updateVideo(admin, video.id, { title: "保留封面" })).poster, updatedVideo.poster);
+    assert.equal((await updateSeries(admin, newSeries.id, { poster: "" })).poster, "");
 
     await assert.rejects(changeUserRole(admin, admin.id, { role: "user" }), { status: 400 });
     await assert.rejects(changeUserRole(admin, user.id, { role: "unknown" }), { status: 400 });

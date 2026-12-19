@@ -7,13 +7,36 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { S3Client } from "@aws-sdk/client-s3";
 import { Readable } from "node:stream";
-import { validateTaskFile } from "../src/lib/task-files.js";
+import { validateTaskFile } from "../src/lib/files/rules.js";
+import { verifyTaskVideo } from "../src/server/services/task-file-content.js";
 
 test("task file formats and size limits", () => {
   for (const [stage, name] of [["translation", "翻译.TXT"], ["timing", "时轴.ass"], ["proofreading", "校对.ASS"], ["encoding", "成片.mp4"]])
     assert.ok(validateTaskFile(stage, name, 12));
   for (const [stage, name, size] of [["translation", "a.ass", 1], ["timing", "a.txt", 1], ["proofreading", "a.exe", 1], ["encoding", "a.txt", 1], ["translation", "../a.txt", 1], ["translation", "a.txt", 0], ["timing", "a.ass", 11 * 1024 ** 2], ["encoding", "a.mp4", 5 * 1024 ** 3]])
     assert.throws(() => validateTaskFile(stage, name, size), { status: 400 });
+});
+
+test("video headers must match their declared container", async (t) => {
+  Object.assign(process.env, { S3_ENDPOINT: "https://s3.example.com", S3_ACCESS_KEY_ID: "test", S3_SECRET_ACCESS_KEY: "secret", S3_BUCKET: "private" });
+  const samples = {
+    ".mp4": ["video/mp4", "000000146674797069736f6d000000006d703432"],
+    ".m4v": ["video/x-m4v", "00000014667479704d345620000000006d703432"],
+    ".mov": ["video/quicktime", "0000001466747970717420200000000071742020"],
+    ".webm": ["video/webm", "1a45dfa3874282847765626d"],
+    ".mkv": ["video/x-matroska", "1a45dfa38b4282886d6174726f736b61"],
+  };
+  t.mock.method(S3Client.prototype, "send", async ({ input }) => {
+    assert.equal(input.Range, "bytes=0-4095");
+    const header = Buffer.from(samples[input.Key][1], "hex");
+    return { Body: Readable.from([header, Buffer.alloc(4096 - header.length)]) };
+  });
+  for (const [extension, [mime]] of Object.entries(samples)) {
+    assert.equal(validateTaskFile("encoding", "film" + extension, 8192).contentType, mime);
+    await verifyTaskVideo({ key: extension, size: 8192 }, extension);
+  }
+  for (const [key, extension] of [[".webm", ".mkv"], [".mov", ".mp4"], [".mp4", ".webm"]])
+    await assert.rejects(verifyTaskVideo({ key, size: 8192 }, extension), { status: 400 });
 });
 
 test("uploads verify ownership, persist versions and grant only the encoding owner video editing", async (t) => {
@@ -30,17 +53,28 @@ test("uploads verify ownership, persist versions and grant only the encoding own
   const { getPrisma, closeDatabase } = await import("../src/server/db/client.js");
   const { createProject, getProject } = await import("../src/server/services/projects.js");
   const { joinProject } = await import("../src/server/services/tasks.js");
-  const { prepareUpload, completeTaskVideoUpload, completeTaskTextUpload, downloadTaskFile } = await import("../src/server/services/task-files.js");
+  const { prepareTaskUpload, completeTaskUpload, downloadTaskFile } = await import("../src/server/services/task-files.js");
   const { updateVideo, getVideoPage } = await import("../src/server/services/videos.js");
-  let size = 42;
+  const { preparePosterUpload } = await import("../src/server/services/posters.js");
+  const mp4 = Buffer.alloc(42);
+  mp4.writeUInt32BE(20);
+  mp4.write("ftypisom", 4);
+  mp4.write("mp42", 16);
+  mp4.writeUInt32BE(22, 20);
+  mp4.write("mdat", 24);
+  let body = mp4;
+  let size = mp4.length;
+  let contentType = "video/mp4";
+  const storageCalls = [];
   const subtitleBodies = new Map();
-  let subtitleReads = 0;
+  let duringRead;
   t.mock.method(S3Client.prototype, "send", async (command) => {
-    if (command.constructor.name === "HeadObjectCommand") return { ContentLength: size, ETag: '"test"' };
+    storageCalls.push(command);
+    if (command.constructor.name === "HeadObjectCommand") return { ContentLength: size, ContentType: contentType, ETag: '"test"' };
     if (command.constructor.name === "GetObjectCommand") {
-      subtitleReads++;
-      const body = subtitleBodies.get(command.input.Key) || Buffer.from("invalid ass");
-      return { ContentLength: body.length, Body: Readable.from([body]) };
+      if (duringRead) await duringRead();
+      const bytes = subtitleBodies.get(command.input.Key) ?? body;
+      return { ContentLength: bytes.length, Body: Readable.from([bytes]) };
     }
     return {};
   });
@@ -50,46 +84,108 @@ test("uploads verify ownership, persist versions and grant only the encoding own
     const [owner, other, reader] = people;
     const project = await createProject(owner, { title: "Upload project", durationMs: 60000 });
     const task = await joinProject(owner, project.id, { stage: "encoding" });
-    await assert.rejects(prepareUpload(other, task.id, { name: "a.mp4", size: 42 }, "video"), { status: 403 });
-    await assert.rejects(prepareUpload(reader, task.id, { name: "a.mp4", size: 42 }, "video"), { status: 403 });
-    const upload = await prepareUpload(owner, task.id, { name: "a.mp4", size: 42 }, "video");
+    await assert.rejects(prepareTaskUpload(other, task.id, { name: "a.mp4", size: 42 }), { status: 403 });
+    await assert.rejects(prepareTaskUpload(reader, task.id, { name: "a.mp4", size: 42 }), { status: 403 });
+    const upload = await prepareTaskUpload(owner, task.id, {
+      name: "a.mp4", size: 42, type: "text/plain", stage: "timing", kind: "text", key: "covers/fake.png",
+    });
     assert.equal(new URL(upload.url).searchParams.get("X-Amz-Expires"), "3600");
     assert.equal(new URL(upload.url).searchParams.has("x-amz-checksum-crc32"), false);
-    await assert.rejects(completeTaskVideoUpload(other, upload.ticket), { status: 403 });
-    await assert.rejects(completeTaskVideoUpload(owner, upload.ticket + "x"), { status: 400 });
+    assert.ok(new URL(upload.url).pathname.startsWith("/private/task-files/"));
+    assert.ok(new URL(upload.url).searchParams.get("X-Amz-SignedHeaders").includes("if-none-match"));
+    assert.deepEqual(upload.headers, { "Content-Type": "video/mp4", "If-None-Match": "*" });
+    await assert.rejects(completeTaskUpload(other, upload.ticket), { status: 403 });
+    await assert.rejects(completeTaskUpload(owner, upload.ticket + "x"), { status: 400 });
+    await assert.rejects(completeTaskUpload(owner, upload.ticket + "."), { status: 400 });
+    const admin = { ...owner, role: "admin" };
+    const poster = await preparePosterUpload(admin, { resource: "video" }, { size: 12, type: "image/png" });
+    await assert.rejects(completeTaskUpload(owner, poster.ticket), { status: 400 });
+    await db.project.update({ where: { id: project.id }, data: { status: "paused" } });
+    await assert.rejects(completeTaskUpload(owner, upload.ticket), { status: 409 });
+    await db.project.update({ where: { id: project.id }, data: { status: "in_progress" } });
+    await db.task.update({ where: { id: task.id }, data: { userId: other.id } });
+    await assert.rejects(completeTaskUpload(owner, upload.ticket), { status: 403 });
+    await db.task.update({ where: { id: task.id }, data: { userId: owner.id } });
+    assert.equal(storageCalls.length, 0);
     size = 41;
-    await assert.rejects(completeTaskVideoUpload(owner, upload.ticket), { status: 400 });
+    await assert.rejects(completeTaskUpload(owner, upload.ticket), { status: 400 });
     assert.equal(await db.taskFile.count(), 0);
     size = 42;
-    await completeTaskVideoUpload(owner, upload.ticket);
-    await completeTaskVideoUpload(owner, upload.ticket);
+    contentType = "text/plain";
+    await assert.rejects(completeTaskUpload(owner, upload.ticket), /文件类型不符/);
+    contentType = "video/mp4";
+    body = Buffer.alloc(42, "x");
+    await assert.rejects(completeTaskUpload(owner, upload.ticket), /容器格式不符/);
+    assert.equal(await db.video.count(), 0);
+    assert.equal(await db.taskFile.count(), 0);
+    body = mp4;
+    // The upload was authorized at prepare time and at the start of completion.
+    // An assignment change during the S3 read must still stop publication.
+    duringRead = () => db.task.update({ where: { id: task.id }, data: { userId: other.id } });
+    await assert.rejects(completeTaskUpload(owner, upload.ticket), { status: 403 });
+    duringRead = undefined;
+    assert.equal(await db.taskFile.count(), 0);
+    assert.equal(await db.video.count(), 0);
+    await db.task.update({ where: { id: task.id }, data: { userId: owner.id } });
+    const first = await completeTaskUpload(owner, upload.ticket);
+    const afterSave = storageCalls.length;
+    assert.equal(storageCalls.at(-1).input.Range, "bytes=0-4095");
+    assert.deepEqual(await completeTaskUpload(owner, upload.ticket), first);
     assert.equal(await db.taskFile.count(), 1);
+    const storedFile = await db.taskFile.findFirst();
+    assert.equal(new URL(upload.url).pathname, "/private/" + storedFile.storageKey);
+    assert.ok(storageCalls.every((command) => command.constructor.name !== "CopyObjectCommand"));
+    assert.equal(storageCalls.length, afterSave, "retry uses saved result without further HEAD or GET");
     const page = await getVideoPage(owner, `task-${task.id}`);
     assert.equal(page.canEdit, true);
     assert.equal((await getVideoPage(other, page.video.id)).canEdit, false);
     await updateVideo(owner, page.video.id, { title: "Edited" });
     await assert.rejects(updateVideo(other, page.video.id, { title: "Denied" }), { status: 403 });
     await assert.rejects(updateVideo(owner, page.video.id, { objectKey: "other/private.mp4" }), { status: 403 });
-    const second = await prepareUpload(owner, task.id, { name: "b.mp4", size: 42 }, "video");
-    await completeTaskVideoUpload(owner, second.ticket);
+    await assert.rejects(updateVideo(owner, page.video.id, { poster: "https://example.invalid/new.jpg" }), { status: 403 });
+    const second = await prepareTaskUpload(owner, task.id, { name: "b.mp4", size: 42 });
+    await completeTaskUpload(owner, second.ticket);
     const detail = await getProject(owner, project.id);
     assert.deepEqual(detail.tasks[0].files.map((file) => file.version), [2, 1]);
     assert.equal(detail.tasks[0].status, "pending");
     assert.equal((await getVideoPage(owner, page.video.id)).video.title, "Edited");
     assert.ok((await downloadTaskFile(other, detail.tasks[0].files[0].id)).url);
     await assert.rejects(downloadTaskFile(reader, detail.tasks[0].files[0].id), { status: 403 });
-    await assert.rejects(prepareUpload(owner, task.id, { name: "a.txt", size: 42 }, "text"), { status: 400 });
-    await assert.rejects(completeTaskTextUpload(owner, upload.ticket), { status: 400 });
-    assert.equal((await completeTaskVideoUpload(owner, second.ticket)).videoId, page.video.id);
+    await assert.rejects(prepareTaskUpload(owner, task.id, { name: "a.txt", size: 42 }), { status: 400 });
+    assert.equal((await completeTaskUpload(owner, second.ticket)).videoId, page.video.id);
+    assert.deepEqual(await completeTaskUpload(owner, upload.ticket), first);
+    const latestVideo = await db.video.findUnique({ where: { id: page.video.id } });
+    assert.equal(new URL(second.url).pathname, "/private/" + latestVideo.objectKey);
+    await assert.rejects(updateVideo(owner, page.video.id, {}, upload.ticket), { status: 400 });
 
     for (const [stage, name] of [["translation", "a.txt"], ["timing", "a.ass"], ["proofreading", "b.ass"]]) {
       const textTask = await joinProject(owner, project.id, { stage, startMs: 0, endMs: 60000 });
-      await assert.rejects(prepareUpload(owner, textTask.id, { name: "a.mp4", size: 42 }, "video"), { status: 400 });
-      const textUpload = await prepareUpload(owner, textTask.id, { name, size: 42 }, "text");
-      await assert.rejects(completeTaskVideoUpload(owner, textUpload.ticket), { status: 400 });
-      const textResult = await completeTaskTextUpload(owner, textUpload.ticket);
+      await assert.rejects(prepareTaskUpload(owner, textTask.id, { name: "a.mp4", size: 42 }), { status: 400 });
+      contentType = "text/plain";
+      const text = stage === "translation" ? "翻译正文" : "[Events]\nFormat: Start, End, Text\nDialogue: 0:00:01.00,0:00:02.00,字幕";
+      const validBody = stage === "timing" ? Buffer.from("\uFEFF" + text, "utf16le") : Buffer.from(text);
+      size = validBody.length;
+      const textUpload = await prepareTaskUpload(owner, textTask.id, {
+        name, size, stage: "encoding", kind: "video", contentType: "video/mp4", type: "application/octet-stream",
+      });
+      assert.equal(textUpload.headers["Content-Type"], "text/plain");
+      assert.ok(new URL(textUpload.url).searchParams.get("X-Amz-SignedHeaders").includes("content-type"));
+      body = Buffer.alloc(size, stage === "translation" ? 0xff : 0x61);
+      await assert.rejects(completeTaskUpload(owner, textUpload.ticket), { status: 400 });
+      assert.equal(await db.taskFile.count({ where: { taskId: textTask.id } }), 0);
+      body = validBody;
+      if (stage === "timing") {
+        // Same extension, size and MIME. The original stage must still match.
+        await db.task.update({ where: { id: textTask.id }, data: { stage: "proofreading" } });
+        await assert.rejects(completeTaskUpload(owner, textUpload.ticket), { status: 400 });
+        await db.task.update({ where: { id: textTask.id }, data: { stage } });
+      }
+      const textResult = await completeTaskUpload(owner, textUpload.ticket);
       assert.equal(textResult.videoId, undefined);
-      assert.equal((await completeTaskTextUpload(owner, textUpload.ticket)).fileId, textResult.fileId);
+      const stored = await db.taskFile.findUnique({ where: { id: textResult.fileId } });
+      assert.equal(stored.mimeType, "text/plain");
+      assert.equal(storageCalls.at(-1).input.Range, undefined);
+      assert.equal((await completeTaskUpload(owner, textUpload.ticket)).fileId, textResult.fileId);
       assert.equal(await db.taskFile.count({ where: { taskId: textTask.id } }), 1);
     }
     assert.equal(await db.video.count(), 1);
@@ -108,7 +204,7 @@ test("uploads verify ownership, persist versions and grant only the encoding own
     const partial = await subtitleDiff(owner, proof.id, timing.files[0].id, proof.files[0].id);
     assert.deepEqual(partial.range, { startMs: 0, endMs: 30000 });
     assert.equal(partial.partial, true);
-    const reads = subtitleReads;
+    const reads = storageCalls.length;
     await assert.rejects(subtitleDiff(reader, proof.id, timing.files[0].id, proof.files[0].id), { status: 403 });
     await assert.rejects(subtitleDiff(owner, proof.id, timing.files[0].id, timing.files[0].id), { status: 403 });
     await assert.rejects(subtitleDiff(owner, proof.id, proof.files[0].id, proof.files[0].id), { status: 400 });
@@ -117,21 +213,24 @@ test("uploads verify ownership, persist versions and grant only the encoding own
     const foreignTask = await joinProject(owner, foreignProject.id, { stage: "timing", startMs: 0, endMs: 60000 });
     const foreignFile = await db.taskFile.create({ data: { taskId: foreignTask.id, uploadedBy: owner.id, version: 1, originalName: "foreign.ass", storageKey: "foreign.ass", sizeBytes: 42n } });
     await assert.rejects(subtitleDiff(owner, proof.id, foreignFile.id, proof.files[0].id), { status: 403 });
-    assert.equal(subtitleReads, reads, "invalid comparisons never read storage");
+    assert.equal(storageCalls.length, reads, "invalid comparisons never read storage");
     subtitleBodies.set(proof.files[0].storageKey, Buffer.from("not ass"));
     await assert.rejects(subtitleDiff(owner, proof.id, timing.files[0].id, proof.files[0].id), { status: 400 });
 
     const previousVideo = await db.video.findUnique({ where: { id: page.video.id } });
-    const retryUpload = await prepareUpload(owner, task.id, { name: "retry.mp4", size: 42 }, "video");
+    contentType = "video/mp4";
+    body = mp4;
+    size = mp4.length;
+    const retryUpload = await prepareTaskUpload(owner, task.id, { name: "retry.mp4", size: 42 });
     await db.$executeRawUnsafe("CREATE TRIGGER reject_test_video BEFORE UPDATE ON videos BEGIN SELECT RAISE(ABORT, 'test_video_failure'); END");
     try {
-      await assert.rejects(completeTaskVideoUpload(owner, retryUpload.ticket));
+      await assert.rejects(completeTaskUpload(owner, retryUpload.ticket));
       assert.equal(await db.taskFile.count({ where: { taskId: task.id } }), 2);
       assert.equal((await db.video.findUnique({ where: { id: page.video.id } })).objectKey, previousVideo.objectKey);
     } finally {
       await db.$executeRawUnsafe("DROP TRIGGER reject_test_video");
     }
-    await completeTaskVideoUpload(owner, retryUpload.ticket);
+    await completeTaskUpload(owner, retryUpload.ticket);
     assert.equal(await db.taskFile.count({ where: { taskId: task.id } }), 3);
   } finally {
     await closeDatabase();

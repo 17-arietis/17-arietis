@@ -402,10 +402,6 @@ export default function SubtitleDiff({ task, onClose }) {
                 ) : null}
               </details>
             ) : null}
-            <div className="subtitle-diff-footer">
-              <span>仅查看差异 · 不更改成果文件</span>
-              <span>对白按时间与文本对齐 · 注释不参与对比</span>
-            </div>
           </>
         ) : null}
       </div>

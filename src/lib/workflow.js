@@ -20,6 +20,7 @@ export const taskStatusNames = {
 };
 
 export const stageNames = Object.fromEntries(pipeline);
+export const taskVideoId = (taskId) => `task-${taskId}`;
 export const previousStage = (stage) =>
   pipeline[pipeline.findIndex(([key]) => key === stage) - 1]?.[0];
 

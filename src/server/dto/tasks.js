@@ -1,5 +1,5 @@
 import { hasRole } from "../../lib/roles.js";
-import { taskReadiness, previousStage, overlaps } from "../../lib/workflow.js";
+import { taskReadiness, previousStage, overlaps, taskVideoId } from "../../lib/workflow.js";
 
 export function taskSummary(task) {
   return {
@@ -23,7 +23,7 @@ export function taskDto(task, tasks, project, user) {
     ...taskSummary(task),
     projectId: project.id,
     files: (task.files || []).map((file) => ({ id: file.id, name: file.originalName, version: file.version, size: Number(file.sizeBytes), createdAt: file.createdAt.toISOString() })),
-    videoId: task.stage === "encoding" && task.files?.length ? `task-${task.id}` : null,
+    videoId: task.stage === "encoding" && task.files?.length ? taskVideoId(task.id) : null,
     dependencies: readiness.upstream.map(taskSummary),
     dependents: tasks
       .filter(

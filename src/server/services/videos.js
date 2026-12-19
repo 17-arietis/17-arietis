@@ -3,23 +3,26 @@ import { randomUUID } from "node:crypto";
 import { getPrisma } from "../db/client.js";
 import { fail } from "../../lib/errors.js";
 import { requireRole } from "../../lib/roles.js";
-import { getS3SignedObjectUrl, playbackExpiresIn } from "../storage.js";
+import { taskVideoId } from "../../lib/workflow.js";
+import { posterFields } from "./posters.js";
+import { canEditVideo } from "./video-permissions.js";
+import { presignGet, readUrlExpiresIn } from "../storage/s3.js";
 import {
   objectInput,
   recordId,
   field,
   removedFields,
-  assetUrl,
   httpsUrl,
   tagList,
 } from "../validation.js";
 
-export async function canEditVideo(user, video) {
-  if (user?.role === "admin") return true;
-  if (user?.role !== "member" || !video.objectKey) return false;
-  return !!(await getPrisma().taskFile.findFirst({ where: {
-    storageKey: video.objectKey, task: { stage: "encoding", userId: user.id },
-  }, select: { id: true } }));
+export async function publishTaskVideo(tx, project, file) {
+  const id = taskVideoId(file.taskId);
+  await tx.video.upsert({
+    where: { id },
+    create: { id, title: project.title, objectKey: file.storageKey },
+    update: { objectKey: file.storageKey },
+  });
 }
 
 export async function listVideos(user) {
@@ -63,17 +66,19 @@ export async function getVideoPage(user, id) {
   };
 }
 
-export async function createVideo(user, body) {
+export async function createVideo(user, body, posterTicket = null) {
   requireRole(user, "admin");
   objectInput(body);
   const seriesId = await resolveSeriesId(body);
+  const data = videoFields(body);
+  const cover = await posterFields(user, "video", body, posterTicket);
   const video = await getPrisma().video.create({
-    data: { id: randomUUID(), ...videoFields(body), seriesId },
+    data: { id: randomUUID(), ...data, ...cover, seriesId },
   });
   return adminVideoDto(video);
 }
 
-export async function updateVideo(user, id, body) {
+export async function updateVideo(user, id, body, posterTicket = null) {
   requireRole(user, "member");
   objectInput(body);
   id = recordId(id);
@@ -83,13 +88,21 @@ export async function updateVideo(user, id, body) {
     requireRole(user, "admin");
     throw fail(404, "作品不存在");
   }
-  if (!await canEditVideo(user, existing)) throw fail(403, "只能编辑自己负责压制的视频");
-  if (user.role !== "admin" && ["objectKey", "subtitleKey"].some((key) => body[key] !== undefined && body[key] !== existing[key]))
+  if (!(await canEditVideo(user, existing)))
+    throw fail(403, "只能编辑自己负责压制的视频");
+  if (
+    user.role !== "admin" &&
+    ["objectKey", "subtitleKey"].some(
+      (key) => body[key] !== undefined && body[key] !== existing[key],
+    )
+  )
     throw fail(403, "视频文件请在压制任务中上传，字幕文件绑定由管理员设置");
   const seriesId = await resolveSeriesId(body, existing.seriesId);
+  const data = videoFields(body, existing);
+  const cover = await posterFields(user, "video", body, posterTicket, existing);
   const video = await db.video.update({
     where: { id },
-    data: { ...videoFields(body, existing), seriesId },
+    data: { ...data, ...cover, seriesId },
   });
   return adminVideoDto(video);
 }
@@ -103,10 +116,10 @@ export async function playVideo(user, id) {
   if (!video.objectKey)
     throw fail(409, "此作品尚未配置 S3 视频文件，请由管理员绑定文件");
   const [url, subtitleUrl] = await Promise.all([
-    getS3SignedObjectUrl(video.objectKey),
-    video.subtitleKey ? getS3SignedObjectUrl(video.subtitleKey) : null,
+    presignGet(video.objectKey),
+    video.subtitleKey ? presignGet(video.subtitleKey) : null,
   ]);
-  return { url, subtitleUrl, expiresIn: playbackExpiresIn };
+  return { url, subtitleUrl, expiresIn: readUrlExpiresIn };
 }
 
 async function resolveSeriesId(body, existing = null) {
@@ -138,18 +151,16 @@ function videoFields(body, existing = {}) {
     "duration",
     "objectKey",
     "subtitleKey",
-    "poster",
     "externalUrl",
   ])
     if (body[key] !== undefined)
       video[key] = field(
         body,
         key,
-        ["poster", "externalUrl"].includes(key) ? 2000 : 500,
+        key === "externalUrl" ? 2000 : 500,
         key === "title",
       );
   if (!video.title) throw fail(400, "请填写标题");
-  assetUrl(video.poster);
   if (video.externalUrl && !httpsUrl(video.externalUrl))
     throw fail(400, "外部观看地址须为有效 HTTPS 地址");
   if (body.tags !== undefined) video.tags = JSON.stringify(tagList(body.tags));
@@ -169,7 +180,6 @@ function videoFields(body, existing = {}) {
     duration: video.duration || "",
     objectKey: video.objectKey || "",
     subtitleKey: video.subtitleKey || "",
-    poster: video.poster || "",
     externalUrl: video.externalUrl || "",
     tags: video.tags || "[]",
     publishedAt: video.publishedAt || new Date(),

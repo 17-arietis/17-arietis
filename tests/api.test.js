@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
+import { NextRequest } from "next/server.js";
 import { clearMailEnvironment } from "./mail-env.js";
 const directory = await mkdtemp(path.join(tmpdir(), "arietis-test-"));
 process.env.DATABASE_URL = pathToFileURL(
@@ -164,6 +165,26 @@ test("email registration, sessions and server-side role boundaries", async () =>
   assert.equal(signed.searchParams.get("X-Amz-Expires"), "14400");
   assert.ok(signed.searchParams.get("X-Amz-Signature"));
   assert.ok(signed.pathname.endsWith("/video/one.mp4"));
+
+  const { GET: getCover } = await import("../src/app/covers/[filename]/route.js");
+  const filename = "a".repeat(64) + ".png";
+  const coverParams = { params: Promise.resolve({ filename }) };
+  const coverUrl = base + "/covers/" + filename;
+  assert.equal((await getCover(new NextRequest(coverUrl), coverParams)).status, 401);
+
+  const cookie = Object.entries(admin.cookies())
+    .map(([key, value]) => `${key}=${value}`)
+    .join("; ");
+  const cover = await getCover(new NextRequest(coverUrl, {
+    headers: { cookie, host: new URL(base).host, "x-forwarded-proto": "http" },
+  }), coverParams);
+  assert.equal(cover.status, 307);
+  assert.equal(cover.headers.get("Cache-Control"), "no-store");
+  const coverLocation = new URL(cover.headers.get("Location"));
+  assert.equal(coverLocation.hostname, "s3.example.com");
+  assert.ok(coverLocation.pathname.endsWith("/covers/" + filename));
+  assert.ok(coverLocation.searchParams.get("X-Amz-Signature"));
+
   delete process.env.S3_ENDPOINT;
   delete process.env.S3_ACCESS_KEY_ID;
   delete process.env.S3_SECRET_ACCESS_KEY;

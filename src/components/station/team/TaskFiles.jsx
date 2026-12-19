@@ -5,13 +5,12 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Button, Progress } from "antd";
 import {
-  beginTaskTextUpload,
-  finishTaskTextUpload,
-  beginTaskVideoUpload,
-  finishTaskVideoUpload,
+  prepareTaskUpload,
+  finishTaskUpload,
   getTaskDownload,
 } from "@/app/station/actions.js";
-import { taskFileTypes, validateTaskFile } from "@/lib/task-files.js";
+import { uploadFile } from "@/lib/files/upload.js";
+import { taskFileTypes, validateTaskFileSize } from "@/lib/files/rules.js";
 
 const SubtitleDiff = dynamic(() => import("./SubtitleDiff.jsx"));
 
@@ -23,14 +22,6 @@ export default function TaskFiles({ task, onBusy }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const lock = useRef(false);
   const rule = taskFileTypes[task.stage];
-  async function uploadText(file) {
-    await uploadFile(file, beginTaskTextUpload, finishTaskTextUpload);
-    setNotice("文本 / 字幕成果已上传。");
-  }
-  async function uploadVideo(file) {
-    await uploadFile(file, beginTaskVideoUpload, finishTaskVideoUpload);
-    setNotice("视频已上传，任务成果和视频展示页已同步更新。");
-  }
   async function upload(event) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -42,9 +33,15 @@ export default function TaskFiles({ task, onBusy }) {
     setNotice("");
     setProgress(0);
     try {
-      validateTaskFile(task.stage, file.name, file.size);
-      if (task.stage === "encoding") await uploadVideo(file);
-      else await uploadText(file);
+      validateTaskFileSize(rule, file.size);
+      const ticket = await uploadFile(
+        file,
+        ({ name, size }) => prepareTaskUpload(task.id, { name, size }),
+        setProgress,
+      );
+      const result = await finishTaskUpload(ticket);
+      if (result.error) throw new Error(result.error);
+      setNotice(result.message);
     } catch (reason) {
       setError(reason.message || "上传失败，请重试。");
     } finally {
@@ -52,33 +49,6 @@ export default function TaskFiles({ task, onBusy }) {
       setBusy(false);
       onBusy(false);
     }
-  }
-  async function uploadFile(file, beginUpload, finishUpload) {
-    const upload = await beginUpload(task.id, {
-      name: file.name,
-      size: file.size,
-    });
-    if (upload.error) throw new Error(upload.error);
-    await new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", upload.url);
-      xhr.setRequestHeader("Content-Type", upload.contentType);
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable)
-          setProgress(Math.round((event.loaded / event.total) * 100));
-      };
-      xhr.onload = () =>
-        xhr.status >= 200 && xhr.status < 300
-          ? resolve()
-          : reject(new Error("上传失败，请重试。"));
-      xhr.onerror = () =>
-        reject(new Error("无法连接存储服务，请检查网络和存储跨域配置。"));
-      xhr.timeout = 3600000;
-      xhr.ontimeout = () => reject(new Error("上传超时，请重试。"));
-      xhr.send(file);
-    });
-    const result = await finishUpload(upload.ticket);
-    if (result.error) throw new Error(result.error);
   }
   async function download(id) {
     setError("");
@@ -109,11 +79,7 @@ export default function TaskFiles({ task, onBusy }) {
           />
         </label>
       ) : null}
-      <p>
-        {task.stage === "encoding"
-          ? "支持 MP4、MKV、WebM、MOV、M4V，小于 5 GiB。上传后生成视频详情页，可继续编辑信息；推荐 MP4 或 WebM 以便浏览器播放。"
-          : `仅支持 ${rule.accept}，最大 10 MiB。新上传会保留历史版本。`}
-      </p>
+      <p>{rule.hint}</p>
       {busy ? (
         <div role="status">
           <Progress percent={progress} />

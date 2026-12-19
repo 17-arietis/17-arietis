@@ -1,9 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import dynamic from "next/dynamic";
-
-const ResourceEditor = dynamic(() => import("./team/ResourceEditor.jsx"));
+import ResourceEditor from "./team/ResourceEditor.jsx";
 
 export default function useResourceEditor({ series = [], onSaveSeries, onSaveVideo }) {
   const [editor, setEditor] = useState(null);

@@ -103,6 +103,7 @@ export function endpoint(handler) {
         params,
         address,
       });
+      if (result instanceof Response) return result;
       return jsonResponse(
         result.data,
         result.status || 200,

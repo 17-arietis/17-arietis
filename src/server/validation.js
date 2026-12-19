@@ -22,13 +22,13 @@ export function recordId(value) {
   return field({ id: value == null ? value : String(value) }, "id", 200);
 }
 
-export function field(body, name, max = 200, required = true) {
+export function field(body, name, maxLen = 200, required = true) {
   const value = body?.[name];
   if (value == null && !required) return "";
   if (
     typeof value !== "string" ||
     (required && !value.trim()) ||
-    value.length > max
+    value.length > maxLen
   )
     throw fail(400, `${name} 格式不正确`);
   return value.trim();
@@ -55,7 +55,7 @@ export function httpsUrl(value) {
 export function assetUrl(value) {
   if (
     !value ||
-    /^\/(?:posters|assets|covers)\/[\w/-]+\.(svg|png|jpe?g|webp|avif)$/.test(
+    /^\/(?:posters|assets)\/[\w/-]+\.(svg|png|jpe?g|webp|avif|gif)$/.test(
       value,
     )
   )

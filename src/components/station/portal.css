@@ -1286,8 +1286,14 @@
   margin: 0;
   accent-color: var(--p-accent);
 }
+.editor-form .station-poster-field label {
+  margin-bottom: 0;
+}
+.editor-form .station-poster-field > button,
 .editor-form .station-poster-preview {
   margin-top: 12px;
+}
+.editor-form .station-poster-preview {
   max-width: 240px;
   border-radius: 6px;
 }

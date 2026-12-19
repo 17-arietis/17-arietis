@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { App, Button, Modal } from "antd";
+import { preparePosterUpload } from "@/app/station/actions.js";
+import { uploadFile } from "@/lib/files/upload.js";
 import { SeriesFields, VideoFields } from "./MetadataFields.jsx";
 
 function initialForm(kind, item) {
@@ -68,6 +70,9 @@ export default function ResourceEditor({
     event.preventDefault();
     if (saving) return;
     setError("");
+    const files = new FormData(event.currentTarget);
+    const { poster, ...metadata } = form;
+    if (item?.poster && !poster) metadata.poster = "";
     const tags = Array.isArray(form.tags)
       ? form.tags
       : (form.tags || "")
@@ -76,7 +81,12 @@ export default function ResourceEditor({
           .filter(Boolean);
     startSaving(async () => {
       try {
-        const result = await onSave({ ...form, tags });
+        const file = files.get("posterFile");
+        const ticket = file?.name
+          ? await uploadFile(file, (input) =>
+              preparePosterUpload({ resource: kind, id: item?.id }, input))
+          : undefined;
+        const result = await onSave({ ...metadata, tags }, ticket);
         if (result.error) {
           setError(result.error);
           return;
@@ -86,8 +96,8 @@ export default function ResourceEditor({
         );
         if (onClose) onClose();
         else setLocalOpen(false);
-      } catch {
-        setError("暂时无法保存，请稍后重试。");
+      } catch (error) {
+        setError(error.message || "暂时无法保存，请稍后重试。");
       }
     });
   }

@@ -15,14 +15,19 @@ import {
   changeTaskStatus,
 } from "../../server/services/tasks.js";
 import { changeUserRole } from "../../server/services/users.js";
-import { publicError } from "../../lib/errors.js";
+import { fail, publicError } from "../../lib/errors.js";
 import { subtitleDiff, subtitleDiffOptions } from "../../server/services/subtitle-diff.js";
-import { prepareUpload, completeTaskTextUpload, completeTaskVideoUpload, downloadTaskFile } from "../../server/services/task-files.js";
+import { preparePosterUpload as preparePoster } from "../../server/services/posters.js";
+import {
+  prepareTaskUpload as prepareTask,
+  completeTaskUpload,
+  downloadTaskFile,
+} from "../../server/services/task-files.js";
 
-
-async function mutate(operation) {
+async function mutate(operation, select = () => ({ ok: true })) {
+  let result;
   try {
-    await operation(await getCurrentUser());
+    result = await operation(await getCurrentUser());
   } catch (error) {
     const { status, message } = publicError(error);
     if (status >= 500) console.error(error.message);
@@ -30,23 +35,31 @@ async function mutate(operation) {
     return { error: message };
   }
   revalidatePath("/station", "layout");
-  return { ok: true };
+  return select(result);
 }
 
-export async function saveSeries(input) {
-  return mutate((user) =>
-    input?.id == null
-      ? createSeries(user, input)
-      : updateSeries(user, input.id, input),
-  );
+function posterTicket(input, ticket) {
+  if (input?.poster !== undefined && input.poster !== "")
+    throw fail(400, "请上传封面图片文件");
+  return ticket ?? null;
 }
 
-export async function saveVideo(input) {
-  return mutate((user) =>
-    input?.id == null
-      ? createVideo(user, input)
-      : updateVideo(user, input.id, input),
-  );
+export async function saveSeries(input, ticket) {
+  return mutate((user) => {
+    const file = posterTicket(input, ticket);
+    return input?.id == null
+      ? createSeries(user, input, file)
+      : updateSeries(user, input.id, input, file);
+  });
+}
+
+export async function saveVideo(input, ticket) {
+  return mutate((user) => {
+    const file = posterTicket(input, ticket);
+    return input?.id == null
+      ? createVideo(user, input, file)
+      : updateVideo(user, input.id, input, file);
+  });
 }
 
 export async function saveProject(input) {
@@ -69,31 +82,32 @@ export async function setTaskStatus(input) {
   return mutate((user) => changeTaskStatus(user, input?.taskId, input));
 }
 
-export async function beginTaskUpload(taskId, input) {
-  try { return await prepareTaskUpload(await getCurrentUser(), taskId, input); }
-  catch (error) { return { error: publicError(error).message }; }
+async function prepareUpload(operation) {
+  try {
+    return await operation(await getCurrentUser());
+  } catch (error) {
+    return { error: publicError(error).message };
+  }
+}
+
+export async function preparePosterUpload(target, input) {
+  return prepareUpload((user) => preparePoster(user, target, input));
+}
+
+export async function prepareTaskUpload(taskId, input) {
+  return prepareUpload((user) => prepareTask(user, taskId, input));
 }
 
 export async function finishTaskUpload(ticket) {
-  return mutate((user) => completeTaskUpload(user, ticket));
-}
-
-export async function beginTaskTextUpload(taskId, input) {
-  try { return await prepareUpload(await getCurrentUser(), taskId, input, "text"); }
-  catch (error) { return { error: publicError(error).message }; }
-}
-
-export async function finishTaskTextUpload(ticket) {
-  return mutate((user) => completeTaskTextUpload(user, ticket));
-}
-
-export async function beginTaskVideoUpload(taskId, input) {
-  try { return await prepareUpload(await getCurrentUser(), taskId, input, "video"); }
-  catch (error) { return { error: publicError(error).message }; }
-}
-
-export async function finishTaskVideoUpload(ticket) {
-  return mutate((user) => completeTaskVideoUpload(user, ticket));
+  return mutate(
+    (user) => completeTaskUpload(user, ticket),
+    ({ videoId }) => ({
+      ok: true,
+      message: videoId
+        ? "视频已上传，任务成果和视频展示页已同步更新。"
+        : "文本 / 字幕成果已上传。",
+    }),
+  );
 }
 
 export async function getTaskDownload(fileId) {

@@ -134,7 +134,8 @@ npm run favicon:scale -- 1     # 恢复原始大小
 - `src/server/dto/`：纯数据映射，按字段白名单生成输出、序列化日期和计算展示统计，不访问数据库或执行鉴权。视频服务根据权限选择普通展示或管理员编辑 DTO。测试辅助 CLI 继续直接通过 Prisma 管理数据库条目，仅复用用户 DTO 格式化输出。
 - `src/server/http.js`：请求格式、来源检查、HTTP 响应和自有入口 Cookie；不手工解析 JWT，不配置业务角色。业务函数返回数据，路由负责 HTTP 状态码，Actions 负责表单反馈与页面刷新。
 - `src/server/db/client.js` / `db/config.js`：Prisma 单例与数据库地址解析，供网站、CLI 和迁移工具共用；`config.js` 保存应用运行配置，`security.js` 提供 `sha256Hex`、`generateRandomSecret`、`hashPassword` 和 `verifyPassword`。
-- `src/server/station.js`：首页摘要；`mail/mail.js` / `storage.js`：外部邮件和对象存储；`validation.js`：通用服务端输入校验。
+- `src/server/station.js` 提供首页摘要，`mail/mail.js` 负责邮件，`validation.js` 负责通用服务端输入校验。
+- `src/server/storage/s3.js` 封装 S3 签名和对象读取，`storage/uploads.js` 管理上传凭据和对象元数据校验。`services/task-files.js` 和 `services/posters.js` 分别负责任务成果和封面的权限、内容检查及保存流程。详见[文件上传说明](docs/task-uploads.md)。
 - `src/lib/`：环境无关的纯函数与共享定义，包括 `catalogue.js`、`roles.js`（角色定义、比较与权限断言）、`workflow.js` 和 `errors.js`，不能依赖服务端模块或读取环境变量。
 - `prisma/schema.prisma` / `prisma/migrations`：数据模型与版本化迁移；`scripts/migrate-db.mjs` 应用迁移。
 - `src/astro`、`public/data`：复用的真实星表、连线定义和轨道算法。
@@ -165,7 +166,7 @@ Video 已展开为独立列：id、title、series_id、episode、duration、obje
 2. 创建 Turso 或其他远程 libSQL 数据库，在 Vercel 配置 `DATABASE_URL` 和 `TURSO_AUTH_TOKEN`。本地迁移命令使用同名配置，首次上线前对目标数据库执行 `npm run db:migrate`；结构更新也通过该命令部署。
 3. 配置下表中的环境变量。预览部署也需要自己的 `APP_ORIGIN`，必须与浏览器使用的 origin 一致。建议预览使用独立数据库与桶。
 4. 重新部署，在正式域名完成一次隐藏入口 + 邮箱验证。邮箱必须与 `ADMIN_EMAIL` 相同，该账号首次注册时成为管理员；其他新账号均为普通用户。修改 `ADMIN_EMAIL` 不会自动改变已有用户权限。
-5. 相关字幕组项目成员手动上传视频与字幕到 S3 私有桶，并记录对象路径；管理员在站内手动填写系列、标题、期数和对象路径。封面上传到公开资产位置后，管理员手动填写封面地址。成员可创建和更新制作项目；本站不经 Vercel 代理大型文件。
+5. 为私有桶配置读写权限和下方 CORS 规则。通过任务详情上传成果，在资源编辑器上传封面。压制成果保存后自动发布，管理员也可手动绑定已有视频和播放器字幕的对象路径。
 
 | 环境变量               | 用途                                                          |
 | ---------------------- | ------------------------------------------------------------- |
@@ -190,11 +191,11 @@ Video 已展开为独立列：id、title、series_id、episode、duration、obje
 
 ## S3 存储
 
-视频、字幕和封面由负责该节目的字幕组项目成员手动上传。管理员在站内手动建立或编辑系列与视频记录，明确填写标题、所属系列、期数、发布时间、视频对象路径、字幕对象路径和公开封面地址。系统按数据库中填写的对象路径生成视频播放链接，不扫描存储桶，也不根据文件名推断或自动绑定标题、系列、期数、日期、字幕及封面；视频播放始终使用 S3 签名地址。
+任务成果和封面经浏览器签名直传到私有桶，服务端凭据需要目标桶的对象读取、写入权限。视频播放、成果下载和封面访问均按权限签发临时 GET 地址。
 
-视频桶保持私有，使用只允许目标桶读取的 S3 API token。视频采用浏览器可播放的 MP4（H.264/AAC）或 WebM；字幕使用 WebVTT (`.vtt`, `Content-Type: text/vtt`)。在视频记录中填写完整 object key，不填写公开下载地址。
+视频推荐使用浏览器可播放的 MP4（H.264/AAC）或 WebM。时轴和校对的 ASS 成果按 `text/plain` 存储，供下载和校对比较。播放器外挂字幕使用单独的 WebVTT（`.vtt`，`text/vtt`），管理员可在视频记录中填写完整对象路径。
 
-生产封面可填写 R2 独立公开资产桶的 HTTPS 自定义域名地址（封面本身无访问控制）；受限视频和字幕必须放在私有桶。仓库里的 SVG 海报和 logo 是 UI 演示资产。
+站内新封面通过上传凭据绑定资源，保存为 `/covers/...`。登录用户通过该路径跳转至签名地址。管理员的元数据 API 兼容原有 HTTPS 外链和站内静态资产路径。
 
 R2 桶 CORS 示例，域名替换为正式站点与需要的预览站点：
 
@@ -202,8 +203,8 @@ R2 桶 CORS 示例，域名替换为正式站点与需要的预览站点：
 [
   {
     "AllowedOrigins": ["https://your-site.vercel.app"],
-    "AllowedMethods": ["GET", "HEAD"],
-    "AllowedHeaders": ["Range"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["Range", "Content-Type", "If-None-Match", "x-amz-*"],
     "ExposeHeaders": [
       "Content-Length",
       "Content-Range",
@@ -227,9 +228,9 @@ R2 桶 CORS 示例，域名替换为正式站点与需要的预览站点：
 
 压制上传成功后会创建站内可见的视频详情页。当前压制负责人和管理员可以编辑该视频的信息；新版本仅替换片源，保留已编辑的信息。存储路径只允许管理员直接修改，负责人需返回任务上传新版本。
 
-沿用 `S3_*` 服务端配置，凭据需要对象读取、写入和复制权限。浏览器使用有效期一小时的签名 PUT 地址直传私有桶；请在上述 CORS 配置中增加 `PUT`，允许实际网站来源及 `Content-Type`、`x-amz-*` 请求头（可设置 `AllowedHeaders: ["*"]`）。上传后服务端校验对象大小、复制到独立成果路径，再保存版本记录。
+封面和任务成果分别申请上传凭据，共用有效期一小时的签名 PUT。签名绑定 `Content-Type` 和 `If-None-Match: *`，要求存储服务支持条件写入。上传后服务端核对大小、MIME 和文件内容，再保存记录。工序、路径和发布行为由服务端确定。
 
-建议为 `pending/` 前缀配置一天后清理的生命周期规则，回收暂存文件；不要对正式成果 `task-files/` 应用该清理规则。自动化测试模拟存储服务，部署时仍需验证真实存储 CORS、权限与播放兼容性。
+新上传直接写入 `task-files/` 或 `covers/`。历史 `pending/` 对象可继续通过生命周期规则回收。正式路径应保留已入库的对象；上传成功但保存失败的未引用对象需结合数据库记录清理，并等待上传凭据过期。当前没有自动清理未引用对象的任务。自动化测试模拟存储服务，部署时仍需验证真实存储 CORS、条件写入与播放兼容性。
 
 | 角色              | 成片 | 项目进度 | 编辑项目 | 发布资源 | 编辑用户权限 |
 | ----------------- | ---- | -------- | -------- | -------- | ------------ |

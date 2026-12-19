@@ -1,5 +1,7 @@
 "use client";
+import { useEffect, useRef, useState } from "react";
 import { ResourcePoster } from "../../shared/ResourceCards.jsx";
+import { posterFileTypes, posterFileError } from "@/lib/files/rules.js";
 function Tags({ form, change }) {
   return (
     <label>
@@ -17,20 +19,68 @@ function Tags({ form, change }) {
   );
 }
 function Poster({ form, change }) {
+  const input = useRef(null);
+  const [preview, setPreview] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (preview) return () => URL.revokeObjectURL(preview);
+  }, [preview]);
+
+  function selectPoster(event) {
+    const { files } = event.currentTarget;
+    const file = files[0];
+    const error = file ? posterFileError(file) : "";
+    event.currentTarget.setCustomValidity(error);
+    setError(error);
+    setPreview(file && !error ? URL.createObjectURL(file) : "");
+  }
+
+  function clearSelection() {
+    input.current.value = "";
+    input.current.setCustomValidity("");
+    setError("");
+    setPreview("");
+  }
+
+  const src = preview || form.poster;
   return (
-    <label>
-      封面地址
-      <input
-        value={form.poster || ""}
-        onChange={(e) => change("poster", e.target.value)}
-        maxLength={2000}
-        placeholder="https://… 或 /covers/example.webp"
-      />
-      <small>填写封面图片地址，留空显示“暂无封面”。</small>
-      {form.poster ? (
-        <ResourcePoster src={form.poster} className="station-poster-preview" />
+    <div className="station-poster-field">
+      <label>
+        封面图片
+        <input
+          ref={input}
+          type="file"
+          name="posterFile"
+          accept={posterFileTypes.join(",")}
+          onChange={selectPoster}
+        />
+        <small>支持 JPG、PNG、WebP、GIF，最大 2 MiB。</small>
+      </label>
+      {error ? (
+        <p className="inline-error" role="alert">{error}</p>
       ) : null}
-    </label>
+      {src ? (
+        <ResourcePoster src={src} className="station-poster-preview" />
+      ) : null}
+      {preview || error ? (
+        <button
+          type="button"
+          className="button button-muted"
+          onClick={clearSelection}
+        >
+          取消选图
+        </button>
+      ) : form.poster ? (
+        <button
+          type="button"
+          className="button button-muted"
+          onClick={() => change("poster", "")}
+        >
+          移除封面
+        </button>
+      ) : null}
+    </div>
   );
 }
 export function SeriesFields({ form, change }) {

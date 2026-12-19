@@ -1,157 +1,99 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { getPrisma } from "../db/client.js";
 import { projectTransaction } from "./projects.js";
+import { publishTaskVideo } from "./videos.js";
+import { verifyTaskText, verifyTaskVideo } from "./task-file-content.js";
 import { requireRole } from "../../lib/roles.js";
 import { fail } from "../../lib/errors.js";
+import { taskVideoId } from "../../lib/workflow.js";
 import { integerId } from "../validation.js";
-import { validateTaskFile } from "../../lib/task-files.js";
-import {
-  s3StorageConfig,
-  signTaskUpload,
-  finalizeTaskUpload,
-  getS3SignedObjectUrl,
-} from "../storage.js";
+import { validateTaskFile } from "../../lib/files/rules.js";
+import { presignGet } from "../storage/s3.js";
+import { createUpload, readUploadTicket, verifyUpload } from "../storage/uploads.js";
 
-function signature(payload) {
-  return createHmac("sha256", s3StorageConfig().secretAccessKey)
-    .update(`task-upload:${payload}`)
-    .digest("base64url");
-}
+const strategies = {
+  text: { verify: verifyTaskText },
+  video: {
+    verify: verifyTaskVideo,
+    afterSave: publishTaskVideo,
+    result: (taskId) => ({ videoId: taskVideoId(taskId) }),
+  },
+};
 
-function assertUpload(user, task, project) {
-  requireRole(user, "member");
+function assertUpload(user, task, project = task?.project) {
+  if (!task) throw fail(404, "任务不存在");
   if (user.role !== "admin" && task.userId !== user.id)
     throw fail(403, "只能上传自己负责的任务成果");
   if (project.status !== "in_progress") throw fail(409, "项目当前未开放制作");
 }
 
-function assertUploadKind(task, kind) {
-  const allowed = kind === "video"
-    ? task.stage === "encoding"
-    : ["translation", "timing", "proofreading"].includes(task.stage);
-  if (!allowed) throw fail(400, "上传入口与任务工序不符");
-}
-
-export async function prepareUpload(user, taskId, input, kind) {
+async function loadTask(user, taskId) {
   requireRole(user, "member");
   const task = await getPrisma().task.findUnique({
     where: { id: integerId(taskId, "任务") },
     include: { project: true },
   });
-  if (!task) throw fail(404, "任务不存在");
-  assertUpload(user, task, task.project);
-  assertUploadKind(task, kind);
-  const ext = validateTaskFile(task.stage, input?.name, input?.size);
-  const key = `task-files/${task.id}/${randomUUID()}${ext}`;
-  const contentType =
-    ext === ".txt"
-      ? "text/plain"
-      : ext === ".mp4"
-        ? "video/mp4"
-        : ext === ".webm"
-          ? "video/webm"
-          : "application/octet-stream";
-  const payload = Buffer.from(
-    JSON.stringify({
-      taskId: task.id,
-      kind,
-      userId: user.id,
-      name: input.name,
-      size: input.size,
-      key,
-      contentType,
-      expires: Date.now() + 3600000,
-    }),
-  ).toString("base64url");
-  return {
-    url: await signTaskUpload(`pending/${key}`, input.size, contentType),
-    contentType,
-    ticket: `${payload}.${signature(payload)}`,
-  };
+  assertUpload(user, task);
+  return task;
 }
 
-export async function completeTaskTextUpload(user, ticket) {
-  return completeUpload(user, ticket, "text", async () => {});
-}
-
-export async function completeTaskVideoUpload(user, ticket) {
-  return completeUpload(user, ticket, "video", async (tx, project, task, file) => {
-    // The task file and the display-page source must commit together.
-    await tx.video.upsert({
-      where: { id: `task-${task.id}` },
-      create: { id: `task-${task.id}`, title: project.title, objectKey: file.storageKey },
-      update: { objectKey: file.storageKey },
-    });
-  });
-}
-
-function uploadResult(kind, taskId, fileId) {
-  return { ok: true, fileId, ...(kind === "video" ? { videoId: `task-${taskId}` } : {}) };
-}
-
-async function completeUpload(user, ticket, kind, afterSave) {
-  requireRole(user, "member");
-  if (typeof ticket !== "string" || ticket.length > 4000)
-    throw fail(400, "上传凭据无效");
-  const [payload, mac, extra] = ticket.split(".");
-  const expected = signature(payload || "");
-  if (
-    extra ||
-    !/^[A-Za-z0-9_-]{43}$/.test(mac || "") ||
-    !timingSafeEqual(Buffer.from(mac), Buffer.from(expected))
-  )
-    throw fail(400, "上传凭据无效");
-  const data = JSON.parse(Buffer.from(payload, "base64url").toString());
-  if (data.kind !== kind) throw fail(400, "上传凭据与上传入口不符");
-  if (data.userId !== user.id || data.expires < Date.now())
-    throw fail(403, "上传凭据已过期，请重新上传");
-  const db = getPrisma();
-  const task = await db.task.findUnique({
-    where: { id: data.taskId },
-    include: { project: true },
-  });
-  if (!task) throw fail(404, "任务不存在");
-  assertUpload(user, task, task.project);
-  assertUploadKind(task, kind);
-  validateTaskFile(task.stage, data.name, data.size);
-  // Copy to an immutable final key; the upload URL only permits overwriting the staging object.
-  const finalized = {
+export async function prepareTaskUpload(user, taskId, input) {
+  const task = await loadTask(user, taskId);
+  const { name, size } = input ?? {};
+  const { extension, contentType } = validateTaskFile(task.stage, name, size);
+  return createUpload(user, {
+    kind: "task",
     taskId: task.id,
-    storageKey: { startsWith: `${data.key}/` },
-  };
-  const existing = await db.taskFile.findFirst({ where: finalized });
-  if (existing) return uploadResult(kind, task.id, existing.id);
-  const finalKey = `${data.key}/${randomUUID()}${data.key.slice(data.key.lastIndexOf("."))}`;
-  await finalizeTaskUpload(`pending/${data.key}`, finalKey, data.size);
-  return projectTransaction(
-    user,
-    task.projectId,
-    async (tx, project, actor) => {
-      const current = project.tasks.find((item) => item.id === task.id);
-      if (!current) throw fail(404, "任务不存在");
-      assertUpload(actor, current, project);
-      assertUploadKind(current, kind);
-      const saved = await tx.taskFile.findFirst({ where: finalized });
-      if (saved) return uploadResult(kind, task.id, saved.id);
-      const latest = await tx.taskFile.findFirst({
-        where: { taskId: task.id },
-        orderBy: { version: "desc" },
-      });
-      const file = await tx.taskFile.create({
-        data: {
-          taskId: task.id,
-          uploadedBy: actor.id,
-          version: (latest?.version || 0) + 1,
-          originalName: data.name,
-          storageKey: finalKey,
-          sizeBytes: BigInt(data.size),
-          mimeType: data.contentType,
-        },
-      });
-      await afterSave(tx, project, current, file);
-      return uploadResult(kind, task.id, file.id);
-    },
-  );
+    stage: task.stage,
+    key: `task-files/${task.id}/${randomUUID()}${extension}`,
+    name,
+    size,
+    contentType,
+  });
+}
+
+export async function completeTaskUpload(user, ticket) {
+  const data = readUploadTicket(user, ticket, "task");
+  const task = await loadTask(user, data.taskId);
+  if (task.stage !== data.stage) throw fail(400, "上传凭据与任务工序不符");
+  const { kind, extension, contentType } = validateTaskFile(task.stage, data.name, data.size);
+  if (contentType !== data.contentType) throw fail(400, "文件类型已变化，请重新上传");
+  const strategy = strategies[kind];
+  const result = (file) => ({
+    ok: true, fileId: file.id, ...strategy.result?.(task.id),
+  });
+
+  // Retrying a completed upload must not read S3 or republish an older version.
+  const existing = await getPrisma().taskFile.findFirst({
+    where: { taskId: task.id, storageKey: data.key },
+    select: { id: true },
+  });
+  if (existing) return result(existing);
+
+  await verifyUpload(data);
+  await strategy.verify(data, extension);
+  return projectTransaction(user, task.projectId, async (tx, project, actor) => {
+    const current = project.tasks.find((item) => item.id === task.id);
+    assertUpload(actor, current, project);
+    if (current.stage !== data.stage) throw fail(409, "任务工序已变化，请重新上传");
+
+    // projectTransaction loads the versions newest first under the project lock.
+    const saved = current.files.find((file) => file.storageKey === data.key);
+    if (saved) return result(saved);
+    const file = await tx.taskFile.create({
+      data: {
+        taskId: current.id,
+        uploadedBy: actor.id,
+        version: (current.files[0]?.version ?? 0) + 1,
+        originalName: data.name,
+        storageKey: data.key,
+        sizeBytes: BigInt(data.size),
+        mimeType: contentType,
+      },
+    });
+    await strategy.afterSave?.(tx, project, file);
+    return result(file);
+  });
 }
 
 export async function downloadTaskFile(user, fileId) {
@@ -161,6 +103,6 @@ export async function downloadTaskFile(user, fileId) {
   });
   if (!file) throw fail(404, "文件不存在");
   return {
-    url: await getS3SignedObjectUrl(file.storageKey, file.originalName),
+    url: await presignGet(file.storageKey, { filename: file.originalName }),
   };
 }
