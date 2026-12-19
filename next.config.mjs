@@ -4,6 +4,9 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
   outputFileTracingExcludes: {
     "/*": ["./.local/development-secret", "./.local/development-secret.*.tmp"],
   },
