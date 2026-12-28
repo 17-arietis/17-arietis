@@ -174,7 +174,7 @@ Video 已展开为独立列：id、title、series_id、episode、duration、obje
 | `DATABASE_URL`         | 本地 `file:` 路径或远程 libSQL 地址；Vercel 使用远程地址      |
 | `TURSO_AUTH_TOKEN`     | Turso 数据库访问令牌；本地文件可留空                          |
 | `AUTH_SECRET`          | 至少 32 个字符的随机密钥，用于 Auth.js 加密 JWT；各实例保持一致 |
-| `SESSION_SECRET`       | 至少 32 字节随机密钥，用于签名入口 cookie                     |
+| `REGISTER_SESSION_SECRET` | 至少 32 个字符的随机密钥，用于签名星空注册入口 Cookie；各实例保持一致 |
 | `ADMIN_EMAIL`          | 初始管理员邮箱，必须实际验证所有权                            |
 | `MAIL_PROVIDER`        | `resend` 或 `smtp`，决定注册验证码的发送方式                   |
 | `MAIL_FROM`            | 所选服务允许使用的发件人                                      |
@@ -188,6 +188,8 @@ Video 已展开为独立列：id、title、series_id、episode、duration、obje
 | `S3_BUCKET`            | 存储桶名称                                                    |
 
 只在 Vercel 服务端环境变量中配置凭证，不能使用 `NEXT_PUBLIC_` 前缀。`.env.example` 可复制为 `.env` 用于本地连接，`.env` 不提交。
+
+升级已有部署时，将 `SESSION_SECRET` 原值填入 `REGISTER_SESSION_SECRET` 后重新部署，已签发的入口 Cookie 可继续用到过期。
 
 ## S3 存储
 

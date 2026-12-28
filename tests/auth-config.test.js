@@ -28,7 +28,7 @@ function run(directory, source, env = {}) {
   `], {
     cwd: directory,
     windowsHide: true,
-    env: { ...process.env, NODE_ENV: "development", VERCEL: "", AUTH_SECRET: "", SESSION_SECRET: "", ...env },
+    env: { ...process.env, NODE_ENV: "development", VERCEL: "", AUTH_SECRET: "", REGISTER_SESSION_SECRET: "", ...env },
   });
 }
 
@@ -67,8 +67,8 @@ test("configured keys override the local key and do not create a fallback file",
   for (const NODE_ENV of ["development", "production"]) {
     await run(directory, `
       assert.equal(authSecret(), process.env.AUTH_SECRET);
-      assert.equal(gateSecret(), process.env.SESSION_SECRET);
-    `, { NODE_ENV, AUTH_SECRET: configuredKey, SESSION_SECRET: configuredKey + "-gate" });
+      assert.equal(gateSecret(), process.env.REGISTER_SESSION_SECRET);
+    `, { NODE_ENV, AUTH_SECRET: configuredKey, REGISTER_SESSION_SECRET: configuredKey + "-gate" });
   }
   assert.deepEqual(await readdir(directory), []);
 });
@@ -79,8 +79,8 @@ test("production and Vercel never fall back to a development key", async (t) => 
   for (const env of [{ NODE_ENV: "production" }, { VERCEL: "1" }]) {
     await run(directory, `
       assert.throws(authSecret, /AUTH_SECRET must contain at least 32 characters/);
-      assert.throws(gateSecret, /SESSION_SECRET must contain at least 32 characters/);
-    `, env);
+      assert.throws(gateSecret, { message: 'REGISTER_SESSION_SECRET must contain at least 32 characters' });
+    `, { ...env, SESSION_SECRET: configuredKey });
   }
 });
 

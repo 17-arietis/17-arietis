@@ -38,7 +38,7 @@ function localSecret() {
   }
   if (!/^[0-9a-f]{64}$/.test(value))
     throw new Error(
-      "Invalid .local/development-secret; restore it or configure AUTH_SECRET and SESSION_SECRET",
+      "Invalid .local/development-secret; restore it or configure AUTH_SECRET and REGISTER_SESSION_SECRET",
     );
   return (globalThis[secretKey] = value);
 }
@@ -50,12 +50,10 @@ export function authSecret() {
   return localSecret();
 }
 export function gateSecret() {
-  if (
-    production &&
-    (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)
-  )
-    throw new Error("SESSION_SECRET must contain at least 32 characters");
-  return process.env.SESSION_SECRET || localSecret();
+  const value = process.env.REGISTER_SESSION_SECRET;
+  if (production && (!value || value.length < 32))
+    throw new Error("REGISTER_SESSION_SECRET must contain at least 32 characters");
+  return value || localSecret();
 }
 
 export function clientAddress(request) {
